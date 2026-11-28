@@ -1,2 +1,4 @@
 (library
  (name prat))
+
+(ocamllex lexer)
