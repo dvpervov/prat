@@ -1,8 +1,16 @@
 let () =
   let path = Sys.argv.(1) in
   let src = In_channel.with_open_bin path In_channel.input_all in
-  match Prat.Check.program (Prat.Ast.of_sexp (Prat.Sexp.parse_all src)) with
-  | () -> print_endline "ok"
-  | exception (Prat.Sexp.Error msg | Prat.Ast.Error msg | Prat.Check.Error msg) ->
+  let c =
+    try
+      let decls = Prat.Ast.of_sexp (Prat.Sexp.parse_all src) in
+      Prat.Check.program decls;
+      Prat.Emit.program decls
+    with Prat.Sexp.Error msg | Prat.Ast.Error msg | Prat.Check.Error msg | Prat.Emit.Error msg ->
       prerr_endline ("error: " ^ msg);
       exit 1
+  in
+  let base = Filename.remove_extension path in
+  let c_path = base ^ ".c" in
+  Out_channel.with_open_bin c_path (fun oc -> output_string oc c);
+  exit (Sys.command (Filename.quote_command "cc" [ "-O2"; c_path; "-o"; base ]))
