@@ -1,0 +1,85 @@
+type ty = TI64 | TBool
+
+type effect = Io | Mut | Fail of string list | Label of string
+
+type expr =
+  | Int of int64
+  | Bool of bool
+  | Var of string
+  | Call of string * expr list
+  | If of expr * expr * expr
+
+type decl =
+  | Defn of {
+      name : string;
+      params : (string * ty) list;
+      ret : ty;
+      effects : effect list;
+      body : expr;
+    }
+  | Extern of {
+      name : string;
+      params : (string * ty) list;
+      ret : ty;
+      effects : effect list;
+    }
+
+exception Error of string
+
+let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
+let show = Sexp.to_string
+
+let ty_of_sexp : Sexp.t -> ty = function
+  | Sym "i64" -> TI64
+  | Sym "bool" -> TBool
+  | s -> error "unknown type: %s" (show s)
+
+let param_of_sexp : Sexp.t -> string * ty = function
+  | List [ Sym x; t ] -> (x, ty_of_sexp t)
+  | s -> error "bad parameter: %s" (show s)
+
+let tag_of_sexp : Sexp.t -> string = function
+  | Sym t -> t
+  | s -> error "bad fail tag: %s" (show s)
+
+let effect_of_sexp : Sexp.t -> effect = function
+  | Sym "io" -> Io
+  | Sym "mut" -> Mut
+  | Sym "fail" -> error "fail needs a tag set: (fail {tag ...})"
+  | List [ Sym "fail"; Braces tags ] -> Fail (List.map tag_of_sexp tags)
+  | Sym l -> Label l
+  | s -> error "bad effect: %s" (show s)
+
+let rec expr_of_sexp : Sexp.t -> expr = function
+  | Int n -> Int n
+  | Sym "true" -> Bool true
+  | Sym "false" -> Bool false
+  | Sym x -> Var x
+  | List [ Sym "if"; c; a; b ] -> If (expr_of_sexp c, expr_of_sexp a, expr_of_sexp b)
+  | List (Sym "if" :: _) as s -> error "bad if: %s" (show s)
+  | List (Sym f :: args) -> Call (f, List.map expr_of_sexp args)
+  | s -> error "bad expression: %s" (show s)
+
+let signature_of_sexp (rest : Sexp.t list) =
+  match rest with
+  | Sym name :: List params :: ret :: Sym "!" :: Braces effs :: rest ->
+      (name, List.map param_of_sexp params, ty_of_sexp ret,
+       List.map effect_of_sexp effs, rest)
+  | Sym name :: List params :: ret :: rest ->
+      (name, List.map param_of_sexp params, ty_of_sexp ret, [], rest)
+  | _ -> error "bad signature"
+
+let decl_of_sexp (s : Sexp.t) : decl =
+  match s with
+  | List (Sym "defn" :: rest) -> (
+      match signature_of_sexp rest with
+      | name, params, ret, effects, [ body ] ->
+          Defn { name; params; ret; effects; body = expr_of_sexp body }
+      | _ -> error "bad defn: %s" (show s))
+  | List (Sym "extern" :: rest) -> (
+      match signature_of_sexp rest with
+      | name, params, ret, effects, [] -> Extern { name; params; ret; effects }
+      | _ -> error "bad extern: %s" (show s))
+  | _ -> error "bad top-level form: %s" (show s)
+
+let of_sexp (forms : Sexp.t list) : decl list = List.map decl_of_sexp forms
