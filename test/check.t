@@ -1,0 +1,71 @@
+Well-typed program compiles:
+
+  $ cat > ok.prat <<'X'
+  > (defn is-even ((n i64)) bool (if (= n 0) true (is-odd (- n 1))))
+  > (defn is-odd ((n i64)) bool (if (= n 0) false (is-even (- n 1))))
+  > (defn logic ((a bool) (b bool)) bool (and (or a b) (not (= a b))))
+  > (defn main () i64 (if (logic true false) 1 0))
+  > X
+  $ prat ok.prat
+
+Errors:
+
+  $ printf '(defn f ((x i64)) i64 y)' > a.prat
+  $ prat a.prat
+  error: in f: unknown variable y
+  [1]
+
+  $ printf '(defn f ((x i64)) i64 (if x 1 2))' > a.prat
+  $ prat a.prat
+  error: in f: if condition has type i64, expected bool
+  [1]
+
+  $ printf '(defn f ((x i64)) i64 (if true 1 false))' > a.prat
+  $ prat a.prat
+  error: in f: if branches have types i64 and bool
+  [1]
+
+  $ printf '(defn f ((x i64)) i64 (+ x true))' > a.prat
+  $ prat a.prat
+  error: in f: + cannot be applied to (i64 bool)
+  [1]
+
+  $ printf '(defn f ((x i64)) i64 (+ x 1 2))' > a.prat
+  $ prat a.prat
+  error: in f: + cannot be applied to (i64 i64 i64)
+  [1]
+
+  $ printf '(defn f () bool (= 1 true))' > a.prat
+  $ prat a.prat
+  error: in f: = cannot be applied to (i64 bool)
+  [1]
+
+  $ printf '(defn f ((x i64)) i64 (g x))' > a.prat
+  $ prat a.prat
+  error: in f: unknown function g
+  [1]
+
+  $ printf '(defn f ((x i64)) i64 x) (defn g () i64 (f true))' > a.prat
+  $ prat a.prat
+  error: in g: f expects (i64), got (bool)
+  [1]
+
+  $ printf '(defn f ((x i64)) bool x)' > a.prat
+  $ prat a.prat
+  error: in f: body has type i64, declared bool
+  [1]
+
+  $ printf '(defn f () i64 1) (defn f () i64 2)' > a.prat
+  $ prat a.prat
+  error: duplicate function f
+  [1]
+
+  $ printf '(defn + ((x i64)) i64 x)' > a.prat
+  $ prat a.prat
+  error: cannot redefine built-in +
+  [1]
+
+  $ printf '(defn f ((x i64) (x i64)) i64 x)' > a.prat
+  $ prat a.prat
+  error: duplicate parameter in f: x
+  [1]
