@@ -51,12 +51,13 @@ let rec ty ctx = function
   | TSlice t -> TSlice (ty ctx t)
   | TMap (k, v) -> TMap (ty ctx k, ty ctx v)
   | TVec t -> TVec (ty ctx t)
+  | TPtr t -> TPtr (ty ctx t)
   | t -> t
 
 let rec expr ctx e =
   let ex = expr ctx and t = ty ctx in
   match e with
-  | Int _ | UInt _ | Float _ | Char _ | Bool _ | Str _ | Break | Continue -> e
+  | Int _ | UInt _ | Float _ | Char _ | Bool _ | Str _ | Break | Continue | Null -> e
   | Var x -> Var (name ctx x)
   | Call (f, args) -> Call (name ctx f, List.map ex args)
   | If (a, b, c) -> If (ex a, ex b, ex c)

@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TFloat of int | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string * ty list | TMap of ty * ty | TError | TVec of ty
+type ty = TInt of { signed : bool; bits : int } | TFloat of int | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string * ty list | TMap of ty * ty | TError | TVec of ty | TPtr of ty
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -36,6 +36,7 @@ type expr =
   | SetField of expr * string * expr
   | Match of expr * (pattern * expr) list
   | Try of expr
+  | Null
   | At of Sexp.pos * expr
   | ErrorAs of expr * ty
 
@@ -84,6 +85,7 @@ let rec ty_of_sexp : Sexp.t -> ty = function
   | List (_, [ Sym "slice"; t ]) -> TSlice (ty_of_sexp t)
   | List (_, [ Sym "map"; k; v ]) -> TMap (ty_of_sexp k, ty_of_sexp v)
   | List (_, [ Sym "vec"; t ]) -> TVec (ty_of_sexp t)
+  | List (_, [ Sym "ptr"; t ]) -> TPtr (ty_of_sexp t)
   | Sym name when not (is_keyword name) -> TNamed (name, [])
   | List (_, Sym name :: (_ :: _ as args)) when not (is_keyword name) ->
       TNamed (name, List.map ty_of_sexp args)
@@ -108,6 +110,7 @@ and expr_form : Sexp.t -> expr = function
   | Str s -> Str s
   | Char c -> Char c
   | Sym "true" -> Bool true
+  | Sym "null" -> Null
   | Sym "false" -> Bool false
   | Sym x when is_keyword x -> error "unexpected keyword %s" x
   | Sym x -> Var x

@@ -32,6 +32,7 @@ and desc =
   | Variant of string * (string * expr) list
   | Match of expr * (string option * string list * expr) list
   | Try of expr * string option
+  | Null
   | ErrorAs of expr
 
 type decl =
@@ -54,7 +55,7 @@ type decl =
 
 let children e =
   match e.desc with
-  | Int _ | Float _ | Bool _ | Str _ | Var _ | Temp _ | Break | Continue -> []
+  | Int _ | Float _ | Bool _ | Str _ | Var _ | Temp _ | Break | Continue | Null -> []
   | As x | VarDecl (_, x) | Set (_, x) | Return x | Make (Some x) | Field (x, _) | SetField (_, _, x) -> [ x ]
   | Construct fields | Variant (_, fields) -> List.map snd fields
   | Match (e, arms) -> e :: List.map (fun (_, _, body) -> body) arms

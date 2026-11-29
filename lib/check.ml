@@ -16,6 +16,7 @@ let rec show_ty = function
   | TError -> "error"
   | TMap (k, v) -> "(map " ^ show_ty k ^ " " ^ show_ty v ^ ")"
   | TVec t -> "(vec " ^ show_ty t ^ ")"
+  | TPtr t -> "(ptr " ^ show_ty t ^ ")"
   | TNamed (n, []) -> n
   | TNamed (n, args) -> "(" ^ n ^ " " ^ String.concat " " (List.map show_ty args) ^ ")"
 
@@ -25,14 +26,14 @@ let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "std/io/print"; "std/io/println"; "len"; "at"; "str"; "std/str/concat"; "std/str/append"; "std/map/get"; "std/map/put"; "std/map/del"; "std/str/sub"; "std/str/append-rune"; "std/str/parse-f64"; "std/str/parse-i64"; "error"; "std/error/msg"; "std/error/cause"; "std/vec/push"; "std/vec/pop"; "std/vec/to-slice" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "std/io/print"; "std/io/println"; "len"; "at"; "str"; "std/str/concat"; "std/str/append"; "std/map/get"; "std/map/put"; "std/map/del"; "std/str/sub"; "std/str/append-rune"; "std/str/parse-f64"; "std/str/parse-i64"; "error"; "std/error/msg"; "std/error/cause"; "std/vec/push"; "std/vec/pop"; "std/vec/to-slice"; "data"; "std/str/to-c"; "std/str/from-c" ]
 
 let is_int = function TInt _ -> true | _ -> false
 
 let display f = if String.starts_with ~prefix:"std/" f then String.sub f 4 (String.length f - 4) else f
 let is_num = function TInt _ | TFloat _ -> true | _ -> false
 
-let comparable = function TInt _ | TFloat _ | TBool | TStr | TUnit -> true | _ -> false
+let comparable = function TInt _ | TFloat _ | TBool | TStr | TUnit | TPtr _ -> true | _ -> false
 
 let builtin f ts =
   match ts with
@@ -45,6 +46,10 @@ let builtin f ts =
   | [ (TStr | TSlice _ | TBuf | TMap _ | TVec _) ] when f = "len" -> Some i64
   | [ TVec t ] when f = "std/vec/pop" -> Some (TNamed ("option", [ t ]))
   | [ TVec t ] when f = "std/vec/to-slice" -> Some (TSlice t)
+  | [ (TSlice t | TVec t) ] when f = "data" -> Some (TPtr t)
+  | [ (TStr | TBuf) ] when f = "data" -> Some (TPtr (TInt { signed = false; bits = 8 }))
+  | [ TStr ] when f = "std/str/to-c" -> Some (TPtr (TInt { signed = false; bits = 8 }))
+  | [ TPtr (TInt { signed = false; bits = 8 }) ] when f = "std/str/from-c" -> Some TStr
   | [ TBuf; TStr ] when f = "std/str/append" -> Some TUnit
   | [ (TSlice t | TVec t); TInt _ ] when f = "at" -> Some t
   | [ TStr; TInt _ ] when f = "at" -> Some (TInt { signed = false; bits = 8 })
@@ -103,7 +108,7 @@ let reveal cx t what =
   | _ -> ()
 
 let rec check_ty w ?(params = []) = function
-  | TSlice t | TVec t -> check_ty w ~params t
+  | TSlice t | TVec t | TPtr t -> check_ty w ~params t
   | TMap (k, v) ->
       (match k with
       | TInt _ | TBool | TStr -> ()
@@ -128,6 +133,7 @@ let rec subst params args = function
   | TSlice t -> TSlice (subst params args t)
   | TMap (k, v) -> TMap (subst params args k, subst params args v)
   | TVec t -> TVec (subst params args t)
+  | TPtr t -> TPtr (subst params args t)
   | t -> t
 
 let rec unify params pattern actual binds =
@@ -157,7 +163,7 @@ let rec by_value w seen t =
   | _ -> ()
 
 let rec has_zero w = function
-  | TInt _ | TFloat _ | TBool | TUnit | TStr | TSlice _ | TNamed ("option", [ _ ]) -> true
+  | TInt _ | TFloat _ | TBool | TUnit | TStr | TSlice _ | TPtr _ | TNamed ("option", [ _ ]) -> true
   | TNamed (n, []) when Hashtbl.mem w.structs n -> List.for_all (fun (_, t) -> has_zero w t) (Hashtbl.find w.structs n)
   | _ -> false
 
@@ -272,6 +278,10 @@ let rec infer cx env (e : expr) : Tast.expr =
           es
       in
       mk (Tast.VecLit es) (TVec t)
+  | Call ("std/str/from-c", [ x ]) ->
+      let p = TPtr (TInt { signed = false; bits = 8 }) in
+      let x = check cx env x p in
+      call "std/str/from-c" [ x ] (builtin_ty "std/str/from-c" [ x.ty ])
   | Call ("std/vec/push", [ v; x ]) -> (
       let v = infer cx env v in
       match v.ty with
@@ -351,6 +361,7 @@ let rec infer cx env (e : expr) : Tast.expr =
   | UInt n -> mk (Tast.Int n) (TInt { signed = false; bits = 64 })
   | Float f -> mk (Tast.Float f) (TFloat 64)
   | Bool b -> mk (Tast.Bool b) TBool
+  | Null -> raise (Needs_context (None, "cannot infer the type of null"))
   | Str s -> mk (Tast.Str s) TStr
   | Var x when split_variant x <> None -> construct cx env x [] None
   | Var x -> (
@@ -498,6 +509,10 @@ and check cx env (e : expr) (expected : ty) : Tast.expr =
       try check cx env e expected with
       | Error msg -> raise (Located (p, msg))
       | Needs_context (None, msg) -> raise (Needs_context (Some p, msg)))
+  | Null -> (
+      match expected with
+      | TPtr _ -> mk Tast.Null expected
+      | t -> error "null needs a pointer type, got %s" (show_ty t))
   | UInt n when (match expected with TFloat _ -> true | _ -> false) ->
       mk (Tast.Float (Int64.to_float n +. 18446744073709551616.0)) expected
   | UInt n when is_int expected ->
@@ -813,6 +828,11 @@ and check_decl_here w warn : decl -> Tast.decl = function
         variants;
       Tast.Enum { name; params; variants }
   | Extern { name; params; ret; effects; _ } ->
+      let c_type ~ret = function TInt _ | TFloat _ | TBool | TPtr _ -> true | TUnit -> ret | _ -> false in
+      List.iter
+        (fun (_, t) -> if not (c_type ~ret:false t) then error "extern %s: %s cannot be passed to C" name (show_ty t))
+        params;
+      if not (c_type ~ret:true ret) then error "extern %s: %s cannot be returned from C" name (show_ty ret);
       check_signature w name params ret;
       Tast.Extern { name; params; ret; effects }
   | Defn { name; params; ret; effects; body; pos } ->

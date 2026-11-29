@@ -221,6 +221,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Effect checking as described above.
 - Prelude (embedded in the compiler, `lib/prelude.ml`): `option`, `result`.
 - Projects and packages (see above): `lib/project.ml`, `lib/resolve.ml`, `lib/build.ml`.
+- C interop: `extern` signatures use C-compatible types only: integers, floats, `bool`, `(ptr T)`, and `unit` as a return type (C `void`). `(ptr T)` is opaque (C `void *`): prat code can store, pass and compare pointers, but never dereference them. `null` takes its pointer type from context. `(data x)` gives the data pointer of a slice, vec, str or buf; `str/to-c` makes a NUL-terminated copy; `str/from-c` copies a C string (null is a runtime error). Memory passed to C belongs to prat's GC: if C keeps a pointer after the call, prat must keep the value alive. Anyone may declare `extern`.
 - Errors and warnings carry source positions: `file:line:col: message` (reader, parser, checker and resolver). Errors inside a body point at the innermost form; declaration-level errors point at the declaration.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
 

@@ -34,6 +34,7 @@ let rec mangle = function
   | TError -> "error"
   | TMap (k, v) -> "map_" ^ mangle k ^ "_" ^ mangle v
   | TVec t -> "vec_" ^ mangle t
+  | TPtr t -> "ptr_" ^ mangle t
   | TNamed (n, args) -> "s_" ^ escape n ^ String.concat "" (List.map (fun a -> "_" ^ mangle a) args)
 
 let c_ty = function
@@ -48,6 +49,7 @@ let c_ty = function
   | TError -> "prat_error"
   | TMap _ -> "prat_map"
   | TVec _ -> "prat_vec"
+  | TPtr _ -> "void *"
   | TNamed _ as t -> "prat_" ^ mangle t
 
 let elem_ty = function TSlice t | TVec t -> t | _ -> assert false
@@ -94,6 +96,7 @@ let ends_with_decl e =
   | _ -> false
 
 let temp_counter = ref 0
+let void_externs : string list ref = ref []
 let current_ret = ref TUnit
 let error_ids : (string * int) list ref = ref []
 let enums : (string * (string list * (string * (string * ty) list) list)) list ref = ref []
@@ -143,6 +146,13 @@ let rec c_expr c_fn e =
       let args = List.map arg args in
       Printf.sprintf "({ %s%s; })" (Buffer.contents decls) (c_expr c_fn { e with desc = Call (f, args) })
   | Temp n -> Printf.sprintf "prat_t%d" n
+  | Null -> "((void *)0)"
+  | Call ("data", [ x ]) -> (
+      match x.ty with
+      | TVec _ | TBuf -> Printf.sprintf "((void *)(%s)->ptr)" (c_expr c_fn x)
+      | _ -> Printf.sprintf "((void *)(%s).ptr)" (c_expr c_fn x))
+  | Call ("std/str/to-c", [ x ]) -> Printf.sprintf "((void *)prat_rt_cstr(%s))" (c_expr c_fn x)
+  | Call ("std/str/from-c", [ x ]) -> Printf.sprintf "prat_rt_from_c(%s)" (c_expr c_fn x)
   | Construct fields ->
       let sets =
         List.map (fun (f, x) -> Printf.sprintf "prat_v.%s = %s; " (c_field f) (c_expr c_fn x)) fields
@@ -423,6 +433,8 @@ let rec c_expr c_fn e =
         (List.assoc op wrapping) u (c_expr c_fn b)
   | Call (op, [ a; b ]) when List.mem_assoc op plain ->
       Printf.sprintf "(%s %s %s)" (c_expr c_fn a) (List.assoc op plain) (c_expr c_fn b)
+  | Call (f, args) when List.mem f !void_externs ->
+      Printf.sprintf "(%s(%s), (prat_unit)0)" (c_fn f) (String.concat ", " (List.map (c_expr c_fn) args))
   | Call (f, args) ->
       Printf.sprintf "%s(%s)" (c_fn f) (String.concat ", " (List.map (c_expr c_fn) args))
 
@@ -475,6 +487,7 @@ int32_t prat_rt_decode(prat_str s, int64_t *k);
 prat_unit prat_rt_buf_append_rune(prat_buf b, int32_t r);
 void prat_rt_bad_sub(int64_t lo, int64_t hi, int64_t len);
 char *prat_rt_cstr(prat_str s);
+prat_str prat_rt_from_c(const void *p);
 bool prat_rt_number_start(prat_str s);
 bool prat_rt_parse_f64(prat_str s, double *out);
 bool prat_rt_parse_i64(prat_str s, int64_t *out);
@@ -833,6 +846,15 @@ void prat_rt_oob(int64_t i, int64_t len) {
   exit(2);
 }
 
+prat_str prat_rt_from_c(const void *p) {
+  if (!p) {
+    fflush(stdout);
+    fprintf(stderr, "null pointer passed to str/from-c\n");
+    exit(2);
+  }
+  return prat_rt_str_bytes(p, (int64_t)strlen(p));
+}
+
 void prat_rt_bad_len(int64_t n) {
   fflush(stdout);
   fprintf(stderr, "negative slice length %lld\n", (long long)n);
@@ -925,7 +947,9 @@ let program decls =
   let c_name n = match String.rindex_opt n '/' with Some i -> String.sub n (i + 1) (String.length n - i - 1) | None -> n in
   List.iter (fun n -> if not (is_c_ident (c_name n)) then error "extern %s is not a valid C name" n) externs;
   let c_fn f = if List.mem f externs then c_name f else "prat_" ^ escape f in
+  void_externs := List.filter_map (function Extern { name; ret = TUnit; _ } -> Some name | _ -> None) decls;
   let header = function
+    | Extern { name; params; ret = TUnit; _ } -> Some (Printf.sprintf "void %s(%s)" (c_fn name) (c_params params))
     | Defn { name; params; ret; _ } | Extern { name; params; ret; _ } ->
         Some (Printf.sprintf "%s %s(%s)" (c_ty ret) (c_fn name) (c_params params))
     | Struct _ | Enum _ | Deferror _ -> None
