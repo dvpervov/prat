@@ -44,6 +44,7 @@ Separate **decisions** from **implementation**.
 - `never`: bottom type of `break`, `continue` and `return`; fits any expected type. Not writable in source yet.
 - Strings: Go-style. `str` is an immutable `{ptr, len}`, UTF-8 by convention; conversions copy.
 - `buf`: growable byte buffer for building strings; a reference, so copies share it.
+- `(vec T)`: growable vector; a reference, so copies share it. `len`, `at`, `set at` and `for` work as on slices; `std/vec` has `push`, `pop` (returns `option`) and `to-slice` (copies).
 - `(map K V)`: built-in hash map (like Go); a reference, so copies share it. Keys: integers, `bool`, `str` (no floats). Iteration order is unspecified.
 - Equality: nominal for named types, structural for unnamed (like Go).
 - Monomorphic code. Generic enums are built in: `(defenum (option T) ...)`, used as `(option i64)`, monomorphized per instantiation. Other generics are meant to be meta functions (e.g. `(vec i64)`), memoized.
@@ -111,8 +112,9 @@ Expression-based. Illustrative syntax:
   - `std/io`: `print`, `println`
   - `std/str`: `concat`, `sub`, `append`, `append-rune`, `parse-f64`, `parse-i64` (home of `str` and `buf`)
   - `std/map`: `get`, `put`, `del`
+  - `std/vec`: `push`, `pop`, `to-slice`
   - `std/error`: `msg`, `cause`
-- Method sugar: `(x.f args...)`, where `x` is a variable of type `T`, calls `f` from `T`'s home package with `x` first: `(s.sub 0 3)`, `(b.append "x")`, `(m.get k)`, `(e.msg)`, `(p.norm)`. Home packages: `str`/`buf` → `std/str`, maps → `std/map`, `error` → `std/error`, structs and enums → their own package. The function's first parameter must have type `T`; exports apply; no import is needed. The receiver must be a variable. One package can have only one function per name, so two types in one package cannot share a method name.
+- Method sugar: `(x.f args...)`, where `x` is a variable of type `T`, calls `f` from `T`'s home package with `x` first: `(s.sub 0 3)`, `(b.append "x")`, `(m.get k)`, `(e.msg)`, `(p.norm)`. Home packages: `str`/`buf` → `std/str`, maps → `std/map`, vecs → `std/vec`, `error` → `std/error`, structs and enums → their own package. The function's first parameter must have type `T`; exports apply; no import is needed. The receiver must be a variable. One package can have only one function per name, so two types in one package cannot share a method name.
 - Strings, Go-style: `(at s i)` is a byte (`u8`), `(str/sub s lo hi)` a substring by byte offsets (shares bytes, bounds-checked). `(for (c s) ...)` iterates code points (`i32`), decoding UTF-8; invalid bytes yield U+FFFD. `(str/append-rune b c)` appends a code point as UTF-8.
 - `(map/get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for (k v m) ...)` is told apart from a range `for` by the type of `m`. Changing a map while iterating over it is unspecified.
 - `(return)` is allowed only in functions returning `unit`.
@@ -208,9 +210,9 @@ Implemented.
 
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
 
-- Types: integers, `f32`, `f64`, `bool`, `unit`, `str`, `buf`, slices, maps, structs, enums, `never` (internal).
+- Types: integers, `f32`, `f64`, `bool`, `unit`, `str`, `buf`, slices, vecs, maps, structs, enums, `never` (internal).
 - Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `cond`, `when`, `unless`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
-- Built-in std packages (`lib/std.ml`): `std/io`, `std/str`, `std/map`, `std/error`.
+- Built-in std packages (`lib/std.ml`): `std/io`, `std/str`, `std/map`, `std/vec`, `std/error`.
 - Effect checking as described above.
 - Prelude (embedded in the compiler, `lib/prelude.ml`): `option`, `result`.
 - Projects and packages (see above): `lib/project.ml`, `lib/resolve.ml`, `lib/build.ml`.
@@ -226,6 +228,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Exact `import`/`export` syntax (hiding, aliases); how files of a package are compiled together.
 - Exponent syntax for float literals (`1e20`).
 - Generic structs.
+- Zero `vec` values are null references too, like `buf` and `map`.
 - Zero `map` values (e.g. inside `(make (slice (map K V)) n)`) are null references, like `buf`.
 - Nested patterns and equality on enums.
 - Structs: recursive structs (need pointers), equality, default field values, writing a field of a slice element.

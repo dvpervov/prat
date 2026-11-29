@@ -15,6 +15,7 @@ let rec show_ty = function
   | TBuf -> "buf"
   | TError -> "error"
   | TMap (k, v) -> "(map " ^ show_ty k ^ " " ^ show_ty v ^ ")"
+  | TVec t -> "(vec " ^ show_ty t ^ ")"
   | TNamed (n, []) -> n
   | TNamed (n, args) -> "(" ^ n ^ " " ^ String.concat " " (List.map show_ty args) ^ ")"
 
@@ -24,7 +25,7 @@ let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "std/io/print"; "std/io/println"; "len"; "at"; "str"; "std/str/concat"; "std/str/append"; "std/map/get"; "std/map/put"; "std/map/del"; "std/str/sub"; "std/str/append-rune"; "std/str/parse-f64"; "std/str/parse-i64"; "error"; "std/error/msg"; "std/error/cause" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "std/io/print"; "std/io/println"; "len"; "at"; "str"; "std/str/concat"; "std/str/append"; "std/map/get"; "std/map/put"; "std/map/del"; "std/str/sub"; "std/str/append-rune"; "std/str/parse-f64"; "std/str/parse-i64"; "error"; "std/error/msg"; "std/error/cause"; "std/vec/push"; "std/vec/pop"; "std/vec/to-slice" ]
 
 let is_int = function TInt _ -> true | _ -> false
 
@@ -41,9 +42,11 @@ let builtin f ts =
   | [ TBool; TBool ] when List.mem f logic -> Some TBool
   | [ TBool ] when f = "not" -> Some TBool
   | [ TStr ] when f = "std/io/print" || f = "std/io/println" -> Some TUnit
-  | [ (TStr | TSlice _ | TBuf | TMap _) ] when f = "len" -> Some i64
+  | [ (TStr | TSlice _ | TBuf | TMap _ | TVec _) ] when f = "len" -> Some i64
+  | [ TVec t ] when f = "std/vec/pop" -> Some (TNamed ("option", [ t ]))
+  | [ TVec t ] when f = "std/vec/to-slice" -> Some (TSlice t)
   | [ TBuf; TStr ] when f = "std/str/append" -> Some TUnit
-  | [ TSlice t; TInt _ ] when f = "at" -> Some t
+  | [ (TSlice t | TVec t); TInt _ ] when f = "at" -> Some t
   | [ TStr; TInt _ ] when f = "at" -> Some (TInt { signed = false; bits = 8 })
   | [ (TInt _ | TFloat _ | TBool | TStr | TBuf) ] when f = "str" -> Some TStr
   | [ TStr ] when f = "std/str/parse-f64" -> Some (TNamed ("option", [ TFloat 64 ]))
@@ -86,7 +89,7 @@ let reveal t what =
   | _ -> ()
 
 let rec check_ty ?(params = []) = function
-  | TSlice t -> check_ty ~params t
+  | TSlice t | TVec t -> check_ty ~params t
   | TMap (k, v) ->
       (match k with
       | TInt _ | TBool | TStr -> ()
@@ -110,6 +113,7 @@ let rec subst params args = function
   | TNamed (n, ts) -> TNamed (n, List.map (subst params args) ts)
   | TSlice t -> TSlice (subst params args t)
   | TMap (k, v) -> TMap (subst params args k, subst params args v)
+  | TVec t -> TVec (subst params args t)
   | t -> t
 
 let rec unify params pattern actual binds =
@@ -117,7 +121,7 @@ let rec unify params pattern actual binds =
   | _, TNever -> binds
   | TNamed (p, []), t when List.mem p params ->
       if List.mem_assoc p binds then binds else (p, t) :: binds
-  | TSlice a, TSlice b -> unify params a b binds
+  | TSlice a, TSlice b | TVec a, TVec b -> unify params a b binds
   | TNamed (n, ps), TNamed (m, ts) when n = m && List.length ps = List.length ts ->
       List.fold_left2 (fun binds p t -> unify params p t binds) binds ps ts
   | _ -> binds
@@ -193,7 +197,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
       let xs = infer sigs env xs in
       let t =
         match xs.ty with
-        | TSlice t -> t
+        | TSlice t | TVec t -> t
         | TStr -> TInt { signed = true; bits = 32 }
         | t -> error "cannot iterate over %s" (show_ty t)
       in
@@ -224,6 +228,32 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | Make ((TSlice _ as t), None) -> error "make %s needs a length" (show_ty t)
   | Make (TBuf, None) -> mk (Tast.Make None) TBuf
   | Make (TBuf, Some _) -> error "make buf takes no length"
+  | Make ((TVec _ as t), None) ->
+      check_ty t;
+      mk (Tast.Make None) t
+  | Make ((TVec _ as t), Some _) -> error "make %s takes no length" (show_ty t)
+  | VecLit (t, es) ->
+      check_ty t;
+      let es =
+        List.map
+          (fun e ->
+            let e = check sigs env e t in
+            if not (conforms e.ty t) then
+              error "vec element has type %s, expected %s" (show_ty e.ty) (show_ty t);
+            e)
+          es
+      in
+      mk (Tast.VecLit es) (TVec t)
+  | Call ("std/vec/push", [ v; x ]) -> (
+      let v = infer sigs env v in
+      match v.ty with
+      | TVec t ->
+          let x = check sigs env x t in
+          if not (conforms x.ty t) then error "vec/push cannot be applied to %s" (show_tys [ v.ty; x.ty ]);
+          call "std/vec/push" [ v; x ] TUnit
+      | _ ->
+          let x = infer sigs env x in
+          error "vec/push cannot be applied to %s" (show_tys [ v.ty; x.ty ]))
   | Make ((TMap _ as t), None) ->
       check_ty t;
       mk (Tast.Make None) t
@@ -342,6 +372,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
         match t with
         | TStr | TBuf -> "std/str/"
         | TMap _ -> "std/map/"
+        | TVec _ -> "std/vec/"
         | TError -> "std/error/"
         | TNamed (n, _) when not (List.mem n [ "option"; "result" ]) -> owner n
         | t -> error "%s has no methods" (show_ty t)
@@ -664,7 +695,7 @@ let rec fresh_names (e : Tast.expr) =
     | Let (bindings, _) ->
         List.filter_map
           (fun (x, (init : Tast.expr)) ->
-            match init.desc with Make _ | SliceLit _ | MapLit _ -> Some x | _ -> None)
+            match init.desc with Make _ | SliceLit _ | MapLit _ | VecLit _ -> Some x | _ -> None)
           bindings
     | _ -> []
   in
@@ -677,8 +708,11 @@ let rec uses fresh (e : Tast.expr) =
     | Call (("std/map/put" | "std/map/del"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
     | Call (("std/map/put" | "std/map/del"), _) -> [ `Write "writing to a map" ]
     | Call (("std/str/append" | "std/str/append-rune"), _) -> [ `Write "appending to a buf" ]
+    | Call (("std/vec/push" | "std/vec/pop"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
+    | Call (("std/vec/push" | "std/vec/pop"), _) -> [ `Write "writing to a vec" ]
     | Call (f, _) -> [ `Call f ]
     | SetAt ({ desc = Var x; _ }, _, _) when List.mem x fresh -> []
+    | SetAt ({ ty = TVec _; _ }, _, _) -> [ `Write "writing to a vec element" ]
     | SetAt _ -> [ `Write "writing to a slice element" ]
     | _ -> []
   in

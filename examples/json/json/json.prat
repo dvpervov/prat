@@ -119,22 +119,17 @@
               (else (return (string-error p "bad escape"))))))
     (string-error p "unreachable")))
 
-(defn to-slice ((items (map i64 value))) (slice value)
-  (let ((out (make (slice value) (len items))))
-    (for (k v items) (set (at out k) v))
-    out))
-
 (defn parse-array ((src str) (pos i64)) (result step parse-error)
-  (let ((items (make (map i64 value))))
+  (let ((items (make (vec value))))
     (var p (skip-ws src pos))
     (when (= (peek src p) 93)
       (return (result.ok (step (value.arr (slice value)) (+ p 1)))))
     (while true
       (let ((s (? parse-value src p)))
-        (put items (len items) (. s v))
+        (items.push (. s v))
         (set p (skip-ws src (. s pos)))
         (cond ((= (peek src p) 44) (set p (+ p 1)))
-              ((= (peek src p) 93) (return (result.ok (step (value.arr (to-slice items)) (+ p 1)))))
+              ((= (peek src p) 93) (return (result.ok (step (value.arr (items.to-slice)) (+ p 1)))))
               (else (return (fail p "expected , or ]"))))))
     (fail p "unreachable")))
 

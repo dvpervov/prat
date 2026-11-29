@@ -32,6 +32,7 @@ let rec mangle = function
   | TBuf -> "buf"
   | TError -> "error"
   | TMap (k, v) -> "map_" ^ mangle k ^ "_" ^ mangle v
+  | TVec t -> "vec_" ^ mangle t
   | TNamed (n, args) -> "s_" ^ escape n ^ String.concat "" (List.map (fun a -> "_" ^ mangle a) args)
 
 let c_ty = function
@@ -45,9 +46,10 @@ let c_ty = function
   | TBuf -> "prat_buf"
   | TError -> "prat_error"
   | TMap _ -> "prat_map"
+  | TVec _ -> "prat_vec"
   | TNamed _ as t -> "prat_" ^ mangle t
 
-let elem_ty = function TSlice t -> t | _ -> assert false
+let elem_ty = function TSlice t | TVec t -> t | _ -> assert false
 
 let c_uwork = function TInt { bits = 64; _ } -> "uint64_t" | _ -> "uint32_t"
 let c_var x = "v_" ^ escape x
@@ -118,7 +120,7 @@ let c_map_new kt vt =
   Printf.sprintf "prat_rt_map_new(%d, sizeof(%s), sizeof(%s))" (if kt = TStr then 1 else 0) (c_ty kt) (c_ty vt)
 
 let needs_temps f args =
-  not (List.mem f [ "and"; "or"; "std/map/get"; "std/map/put"; "std/map/del"; "std/str/sub" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
+  not (List.mem f [ "and"; "or"; "std/map/get"; "std/map/put"; "std/map/del"; "std/str/sub"; "std/vec/push"; "std/vec/pop"; "std/vec/to-slice" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
 
 let rec c_expr c_fn e =
   match e.desc with
@@ -270,6 +272,39 @@ let rec c_expr c_fn e =
   | Call ("std/map/del", [ m; k ]) ->
       Printf.sprintf "({ prat_map prat_mp = %s; %s prat_k = %s; prat_rt_map_del(prat_mp, &prat_k); (prat_unit)0; })"
         (c_expr c_fn m) (c_ty k.ty) (c_expr c_fn k)
+  | ForEach (x, xs, body) when (match xs.ty with TVec _ -> true | _ -> false) ->
+      let et = c_ty (elem_ty xs.ty) in
+      Printf.sprintf
+        "({ prat_vec prat_s = %s; int64_t prat_n = prat_s->len; for (int64_t prat_k = 0; prat_k < prat_n; prat_k++) { %s %s = ((%s *)prat_s->ptr)[prat_k]; %s; } (prat_unit)0; })"
+        (c_expr c_fn xs) et (c_var x) et (c_expr c_fn body)
+  | VecLit es ->
+      let et = c_ty (elem_ty e.ty) in
+      let pushes =
+        List.map (fun x -> Printf.sprintf "prat_e = %s; prat_rt_vec_push(prat_vv, &prat_e); " (c_expr c_fn x)) es
+      in
+      Printf.sprintf "({ prat_vec prat_vv = prat_rt_vec_new(sizeof(%s)); %s prat_e; %sprat_vv; })" et et
+        (String.concat "" pushes)
+  | Call ("std/vec/push", [ v; x ]) ->
+      Printf.sprintf "({ prat_vec prat_vv = %s; %s prat_e = %s; prat_rt_vec_push(prat_vv, &prat_e); (prat_unit)0; })"
+        (c_expr c_fn v) (c_ty x.ty) (c_expr c_fn x)
+  | Call ("std/vec/pop", [ v ]) ->
+      Printf.sprintf
+        "({ prat_vec prat_vv = %s; %s prat_o; if (prat_vv->len > 0) { prat_vv->len--; prat_o.tag = %d; prat_o.u.%s.%s = ((%s *)prat_vv->ptr)[prat_vv->len]; } else { prat_o.tag = %d; } prat_o; })"
+        (c_expr c_fn v) (c_ty e.ty) (tag_of "option" "some") (c_variant "some") (c_field "value")
+        (c_ty (elem_ty v.ty)) (tag_of "option" "none")
+  | Call ("std/vec/to-slice", [ v ]) ->
+      let et = c_ty (elem_ty v.ty) in
+      Printf.sprintf
+        "({ prat_vec prat_vv = %s; %s *prat_p = GC_malloc((size_t)prat_vv->len * sizeof(%s) + 1); if (prat_vv->len > 0) memcpy(prat_p, prat_vv->ptr, (size_t)prat_vv->len * sizeof(%s)); (%s){prat_p, prat_vv->len}; })"
+        (c_expr c_fn v) et et et (c_ty e.ty)
+  | Call ("at", [ xs; i ]) when (match xs.ty with TVec _ -> true | _ -> false) ->
+      Printf.sprintf
+        "({ prat_vec prat_vv = %s; int64_t prat_i = (int64_t)%s; if ((uint64_t)prat_i >= (uint64_t)prat_vv->len) prat_rt_oob(prat_i, prat_vv->len); ((%s *)prat_vv->ptr)[prat_i]; })"
+        (c_expr c_fn xs) (c_expr c_fn i) (c_ty e.ty)
+  | SetAt (xs, i, v) when (match xs.ty with TVec _ -> true | _ -> false) ->
+      Printf.sprintf
+        "({ prat_vec prat_vv = %s; int64_t prat_i = (int64_t)%s; if ((uint64_t)prat_i >= (uint64_t)prat_vv->len) prat_rt_oob(prat_i, prat_vv->len); ((%s *)prat_vv->ptr)[prat_i] = %s; (prat_unit)0; })"
+        (c_expr c_fn xs) (c_expr c_fn i) (c_ty v.ty) (c_expr c_fn v)
   | ForEach (x, xs, body) when xs.ty = TStr ->
       Printf.sprintf
         "({ prat_str prat_s = %s; int64_t prat_k = 0; while (prat_k < prat_s.len) { int32_t %s = prat_rt_decode(prat_s, &prat_k); %s; } (prat_unit)0; })"
@@ -307,7 +342,10 @@ let rec c_expr c_fn e =
       Printf.sprintf "({ %s *prat_p = GC_malloc(%d * sizeof(%s)); %s(%s){prat_p, %d}; })" et
         (List.length es) et (String.concat "" init) (c_ty e.ty) (List.length es)
   | Make None -> (
-      match e.ty with TMap (kt, vt) -> c_map_new kt vt | _ -> "prat_rt_buf_new()")
+      match e.ty with
+      | TMap (kt, vt) -> c_map_new kt vt
+      | TVec t -> Printf.sprintf "prat_rt_vec_new(sizeof(%s))" (c_ty t)
+      | _ -> "prat_rt_buf_new()")
   | Make (Some n) ->
       Printf.sprintf
         "({ int64_t prat_n = %s; if (prat_n < 0) prat_rt_bad_len(prat_n); (%s){GC_malloc((size_t)prat_n * sizeof(%s)), prat_n}; })"
@@ -348,7 +386,7 @@ let rec c_expr c_fn e =
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
   | Call ("std/io/print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
   | Call ("std/io/println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)
-  | Call ("len", [ a ]) when a.ty = TBuf || (match a.ty with TMap _ -> true | _ -> false) ->
+  | Call ("len", [ a ]) when a.ty = TBuf || (match a.ty with TMap _ | TVec _ -> true | _ -> false) ->
       Printf.sprintf "(%s)->len" (c_expr c_fn a)
   | Call ("len", [ a ]) -> Printf.sprintf "(%s).len" (c_expr c_fn a)
   | Call ("std/str/append", [ b; s ]) ->
@@ -685,6 +723,31 @@ static prat_error prat_rt_error_new(prat_str msg, prat_error cause, int32_t id, 
   return e;
 }
 
+typedef struct {
+  uint8_t *ptr;
+  int64_t len, cap;
+  int32_t esize;
+} prat_vec_data;
+typedef prat_vec_data *prat_vec;
+
+static prat_vec prat_rt_vec_new(int32_t esize) {
+  prat_vec v = GC_malloc(sizeof(prat_vec_data));
+  v->esize = esize;
+  return v;
+}
+
+static void prat_rt_vec_push(prat_vec v, const void *e) {
+  if (v->len == v->cap) {
+    int64_t cap = v->cap > 0 ? v->cap * 2 : 8;
+    uint8_t *p = GC_malloc((size_t)(cap * v->esize));
+    if (v->len > 0) memcpy(p, v->ptr, (size_t)(v->len * v->esize));
+    v->ptr = p;
+    v->cap = cap;
+  }
+  memcpy(v->ptr + v->len * v->esize, e, (size_t)v->esize);
+  v->len++;
+}
+
 static void prat_rt_oob(int64_t i, int64_t len) {
   fflush(stdout);
   fprintf(stderr, "index %lld out of range for length %lld\n", (long long)i, (long long)len);
@@ -706,6 +769,7 @@ let rec types_in acc t =
     | TSlice e -> types_in (t :: acc) e
     | TNamed (_, args) -> List.fold_left types_in (t :: acc) args
     | TMap (k, v) -> types_in (types_in (t :: acc) k) v
+    | TVec e -> types_in (t :: acc) e
     | _ -> t :: acc
 
 let rec expr_types acc e = List.fold_left expr_types (types_in acc e.ty) (children e)
@@ -733,6 +797,7 @@ let rec close acc = function
         | TNamed _ -> List.concat_map (fun (_, ft) -> types_in [] ft) (fields_of (def_of t))
         | TSlice e -> types_in [] e
         | TMap (k, v) -> types_in (types_in [] k) v
+        | TVec e -> types_in [] e
         | _ -> []
       in
       close (t :: acc) (more @ rest)

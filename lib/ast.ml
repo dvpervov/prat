@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TFloat of int | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string * ty list | TMap of ty * ty | TError
+type ty = TInt of { signed : bool; bits : int } | TFloat of int | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string * ty list | TMap of ty * ty | TError | TVec of ty
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -27,6 +27,7 @@ type expr =
   | SliceLit of ty * expr list
   | Make of ty * expr option
   | MapLit of ty * ty * (expr * expr) list
+  | VecLit of ty * expr list
   | Construct of string * (string * expr) list
   | Field of expr * string
   | SetField of expr * string * expr
@@ -72,6 +73,7 @@ let rec ty_of_sexp : Sexp.t -> ty = function
   | Sym "error" -> TError
   | List [ Sym "slice"; t ] -> TSlice (ty_of_sexp t)
   | List [ Sym "map"; k; v ] -> TMap (ty_of_sexp k, ty_of_sexp v)
+  | List [ Sym "vec"; t ] -> TVec (ty_of_sexp t)
   | Sym name when not (is_keyword name) -> TNamed (name, [])
   | List (Sym name :: (_ :: _ as args)) when not (is_keyword name) ->
       TNamed (name, List.map ty_of_sexp args)
@@ -155,6 +157,8 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "for" :: _) as s -> error "bad for: %s" (show s)
   | List (Sym "slice" :: t :: es) -> SliceLit (ty_of_sexp t, List.map expr_of_sexp es)
   | List (Sym "slice" :: _) as s -> error "bad slice: %s" (show s)
+  | List (Sym "vec" :: t :: es) -> VecLit (ty_of_sexp t, List.map expr_of_sexp es)
+  | List (Sym "vec" :: _) as s -> error "bad vec literal: %s" (show s)
   | List (Sym "map" :: k :: v :: pairs) as s ->
       let pair = function
         | Sexp.List [ ke; ve ] -> (expr_of_sexp ke, expr_of_sexp ve)

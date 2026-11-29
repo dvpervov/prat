@@ -23,6 +23,7 @@ and desc =
   | SliceLit of expr list
   | Make of expr option
   | MapLit of (expr * expr) list
+  | VecLit of expr list
   | ForMap of string * string * expr * expr
   | Temp of int
   | Construct of (string * expr) list
@@ -64,5 +65,6 @@ let children e =
   | For (_, lo, hi, body) -> [ lo; hi; body ]
   | ForEach (_, xs, body) | ForMap (_, _, xs, body) -> [ xs; body ]
   | MapLit pairs -> List.concat_map (fun (k, v) -> [ k; v ]) pairs
+  | VecLit es -> es
   | Let (bindings, body) -> List.map snd bindings @ [ body ]
   | Do es | SliceLit es | Call (_, es) -> es

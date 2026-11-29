@@ -320,9 +320,9 @@ std packages work in single files and projects, qualified or selected:
   x!
   [42]
 
-  $ printf '(import "std/vec") (defn main () i64 0)' > nostd.prat
+  $ printf '(import "std/nope") (defn main () i64 0)' > nostd.prat
   $ prat nostd.prat
-  error: no such package std/vec
+  error: no such package std/nope
   [1]
 
   $ printf '(defn main () i64 (let ((m (make (map str i64)))) (get m "a") 0))' > noimp.prat

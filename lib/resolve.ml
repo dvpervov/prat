@@ -38,6 +38,7 @@ let rec ty ctx = function
   | TNamed (n, args) -> TNamed (name ctx n, List.map (ty ctx) args)
   | TSlice t -> TSlice (ty ctx t)
   | TMap (k, v) -> TMap (ty ctx k, ty ctx v)
+  | TVec t -> TVec (ty ctx t)
   | t -> t
 
 let rec expr ctx e =
@@ -71,6 +72,7 @@ let rec expr ctx e =
   | SliceLit (ty', es) -> SliceLit (t ty', List.map ex es)
   | Make (ty', n) -> Make (t ty', Option.map ex n)
   | MapLit (k, v, pairs) -> MapLit (t k, t v, List.map (fun (a, b) -> (ex a, ex b)) pairs)
+  | VecLit (ty', es) -> VecLit (t ty', List.map ex es)
   | Construct (s, fields) -> Construct (name ctx s, List.map (fun (f, e) -> (f, ex e)) fields)
   | Field (e, f) -> Field (ex e, f)
   | SetField (place, f, v) -> SetField (ex place, f, ex v)
