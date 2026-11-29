@@ -1,0 +1,29 @@
+(import "json")
+
+(defn field ((v json/value) (k str)) json/value
+  (match v
+    ((obj fields) (match (get fields k) ((some x) x) ((none) json/value.null)))
+    (_ json/value.null)))
+
+(defn show ((src str)) str
+  (match (json/parse src)
+    ((ok v) (json/render v))
+    ((err e) (concat "error at " (str (. e pos)) ": " (. e msg)))))
+
+(defn main () i64
+  (let ((doc "{\"name\": \"prat\", \"version\": 1, \"tags\": [\"lisp\", \"c\", \"effects\"],
+              \"nested\": {\"ok\": true, \"nothing\": null},
+              \"unicode\": \"h\\u00e9 \\ud83d\\ude00\", \"pi\": -3.14e0}"))
+    (match (json/parse doc)
+      ((err e) (do (println (concat "error: " (. e msg))) 1))
+      ((ok v)
+       (do (println (json/render (field v "name")))
+           (println (json/render (field v "tags")))
+           (println (json/render (field (field v "nested") "ok")))
+           (println (json/render (field v "unicode")))
+           (println (match (field v "unicode") ((str s) s) (_ "?")))
+           (println (json/render (field v "pi")))
+           (println (json/render (field v "version")))
+           (for (src (slice str "[1, 2" "{\"a\" 1}" "tru" "[1,]" "\"abc" "[1] x" "\"\\u12\""))
+             (println (concat src "  =>  " (show src))))
+           0)))))
