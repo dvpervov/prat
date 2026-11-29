@@ -1,0 +1,8 @@
+-- No number printing yet: the result is the exit code (echo $?).
+(defn fact ((n i64)) i64
+  (if (<= n 1)
+      1
+      (* n (fact (- n 1)))))
+
+(defn main () i64
+  (fact 5))
