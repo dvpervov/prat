@@ -50,6 +50,8 @@ Separate **decisions** from **implementation**.
 - Equality: nominal for named types, structural for unnamed (like Go).
 - Monomorphic code. Generic enums are built in: `(defenum (option T) ...)`, used as `(option i64)`, monomorphized per instantiation. Other generics are meant to be meta functions (e.g. `(vec i64)`), memoized.
 - Integer literals take their type from context (default `i64`) and are range-checked; where a float is expected they become floats.
+- Hex integer literals: `0x1F`, `-0x10`; above `i64` range they are unsigned like large decimals.
+- String escapes: `\n \t \r \0 \" \\`, `\xNN` (one byte), `\u{...}` (a code point, 1–6 hex digits, encoded as UTF-8). Inside strings `\0` is NUL; the character literal `\0` is the digit.
 - Character literals: `\a`, `\(`, `\é`, `\newline`, `\space`, `\tab`, `\return`, `\u` + four hex digits. A character literal is an integer literal holding the code point (default `i32`); where an 8-bit type is expected it must be ASCII.
 - Float literals default to `f64`, `f32` where expected. `%` is integer-only; `=` on floats follows IEEE (NaN ≠ NaN).
 - Conversions are explicit only: `(as T e)` between numeric types; the operand's type is inferred. Integer narrowing truncates; float → int saturates (NaN → 0), like Rust.
