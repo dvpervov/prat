@@ -21,18 +21,18 @@ Separate **decisions** from **implementation**.
 ## Architecture
 
 - Two levels, Terra-style:
-  - **meta**: dynamic language, runs at compile time, generates static code
-  - **static**: C-like language that bodies are written in
-- Separate meta/static forms with explicit quote/splice.
+  - **meta**: dynamic language, runs at compile time, generates core code
+  - **core**: C-like language that bodies are written in
+- Separate meta/core forms with explicit quote/splice.
 - Syntax: plain s-expressions (no indentation sensitivity). Comments: `--` to end of line.
 - Target: C, compiled with `cc -O2`. Generated C uses GNU statement expressions.
 - Memory: Boehm GC (`GC_malloc`, linked with `-lgc`).
 - Runtime errors (out-of-range index, negative `make` length) print a message and exit with code 2, like Go panics.
 - C calls: anyone may declare `extern` functions.
 - Single-threaded.
-- Static language is designed first.
+- The core language is designed first.
 
-## Static language
+## Core language
 
 ### Types
 
@@ -126,6 +126,57 @@ Expression-based. Illustrative syntax:
 - Declared but unused effects produce a warning.
 - Allocation is not an effect: `:allocates` is a decision attribute, checked syntactically (allocation is always explicit).
 
+## Modules, projects and dependencies
+
+Designed, not implemented yet. Syntax is illustrative.
+
+### Single files and projects
+
+- `prat file.prat` compiles one file only if it imports nothing but `std` and defines `main`. Anything else is an error that points to the project.
+- A project is marked by `project.prat` at its root. The compiler finds it by searching upward from the file or directory being compiled, never from the working directory.
+- `project.prat` is data, never evaluated: a `(project ...)` value built from tool-defined struct types.
+
+```lisp
+(project
+  :targets (slice target
+             (target :name "app" :main "main.prat")
+             (target :name "tool" :main "cmd/tool/main.prat"))
+  :deps (slice dep
+          (dep :name "json" :source "https://git.example.com/json"
+               :rev "v1.4.2" :hash "sha256-9f3a...")))
+```
+
+- Defaults: `(project)` alone is valid; without `:targets` there is one target, `main.prat`, named after the project directory; `:deps` is empty.
+- A target has a name and a main file. Output directory and C libraries to link may come later as optional fields.
+
+### Packages and imports
+
+- A directory is a package; all its `.prat` files share one namespace.
+- Imports are root-relative, Haskell-style: `(import "utils/json")` resolves from the project root. No relative paths.
+- The first path segment decides what an import means:
+  - `std/...` is the standard library shipped with the compiler (`std` is reserved);
+  - a dependency name from `:deps` resolves into `vendor/<name>/...`;
+  - anything else is a directory under the project root.
+  A top-level directory named `std` or like a declared dependency is an error.
+- Other packages' names are qualified with the last path segment: `json/parse`. (`.` is taken by enum variants.)
+- Import forms: qualified by default, aliases `(import "utils/json" :as j)`, selected unqualified names `(import "utils/json" (parse render))`, hiding.
+- Import cycles are forbidden.
+
+### Exports
+
+- `(export parse render value (shape ..))`, Haskell-style.
+- A plain type name exports the type abstractly: other packages can name it and pass values, but not construct, access fields, set fields or `match`.
+- `(shape ..)` exports the type with its fields or variants.
+- An exported signature may only mention exported types.
+- A package without `export` exports everything. `export` forms in several files of a package are combined.
+
+### Dependencies
+
+- No central registry. A dependency is identified by its content hash; `:source` says where it comes from and `:rev` is an informational label (tag or date).
+- Vendored: dependencies are copied into `vendor/` and committed. Builds never touch the network; fetching, updating and verifying are explicit commands, and the build can verify vendored code against the hashes.
+- Flat: one copy per dependency name, including transitive dependencies. Conflicts (two packages wanting different hashes of one dependency) are resolved by hand, with labels shown to help.
+- No code runs when dependencies are fetched.
+
 ## Implemented so far
 
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
@@ -139,12 +190,12 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 
 ## Open questions
 
-- `typeof`: can meta code ask the static checker for types?
+- `typeof`: can meta code ask the core checker for types?
 - Shape of `decide`; where filled bodies live (inline, separate file, lockfile); hole lifecycle and staleness.
 - Spec ladder scope: types, effects, examples, properties, reference implementations.
 - Minimal meta API; meta code purity and capabilities (e.g. restricted file reads).
-- Static ↔ meta value mapping (for testing bodies against specs).
-- Dependencies (Go-style).
+- Core ↔ meta value mapping (for testing bodies against specs).
+- Exact `import`/`export` syntax (hiding, aliases); how files of a package are compiled together.
 - Exponent syntax for float literals (`1e20`).
 - Generic structs; whether `result` should join `option` in the prelude.
 - Zero `map` values (e.g. inside `(make (slice (map K V)) n)`) are null references, like `buf`.
