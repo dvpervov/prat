@@ -1,4 +1,5 @@
 open Ast
+open Tast
 
 exception Error of string
 
@@ -33,14 +34,15 @@ let plain =
   [ ("/", "/"); ("%", "%"); ("<", "<"); ("<=", "<="); (">", ">"); (">=", ">=");
     ("=", "=="); ("!=", "!="); ("and", "&&"); ("or", "||") ]
 
-let rec c_expr c_fn = function
+let rec c_expr c_fn e =
+  match e.desc with
   | Int n -> c_int n
   | Bool b -> if b then "true" else "false"
   | Var x -> c_var x
   | If (c, a, b) ->
       Printf.sprintf "(%s ? %s : %s)" (c_expr c_fn c) (c_expr c_fn a) (c_expr c_fn b)
   | Let (bindings, body) ->
-      let decl (x, _, e) = Printf.sprintf "__auto_type %s = %s; " (c_var x) (c_expr c_fn e) in
+      let decl (x, e) = Printf.sprintf "%s %s = %s; " (c_ty e.ty) (c_var x) (c_expr c_fn e) in
       Printf.sprintf "({ %s%s; })" (String.concat "" (List.map decl bindings)) (c_expr c_fn body)
   | Do [] -> "((prat_unit)0)"
   | Do es -> Printf.sprintf "({ %s; })" (String.concat "; " (List.map (c_expr c_fn) es))
