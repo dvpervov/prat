@@ -1,4 +1,6 @@
-type ty = TI64 | TBool | TUnit
+type ty = TInt of { signed : bool; bits : int } | TBool | TUnit
+
+let i64 = TInt { signed = true; bits = 64 }
 
 type effect = Io | Mut | Fail of string list | Label of string
 
@@ -10,6 +12,7 @@ type expr =
   | If of expr * expr * expr
   | Let of (string * ty option * expr) list * expr
   | Do of expr list
+  | As of ty * expr
 
 type decl =
   | Defn of {
@@ -32,7 +35,8 @@ let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
 let show = Sexp.to_string
 
 let ty_of_sexp : Sexp.t -> ty = function
-  | Sym "i64" -> TI64
+  | Sym ("i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" as t) ->
+      TInt { signed = t.[0] = 'i'; bits = int_of_string (String.sub t 1 (String.length t - 1)) }
   | Sym "bool" -> TBool
   | Sym "unit" -> TUnit
   | s -> error "unknown type: %s" (show s)
@@ -64,6 +68,8 @@ let rec expr_of_sexp : Sexp.t -> expr = function
       Let (List.map binding_of_sexp bindings, expr_of_sexp body)
   | List (Sym "let" :: _) as s -> error "bad let: %s" (show s)
   | List (Sym "do" :: es) -> Do (List.map expr_of_sexp es)
+  | List [ Sym "as"; t; e ] -> As (ty_of_sexp t, expr_of_sexp e)
+  | List (Sym "as" :: _) as s -> error "bad as: %s" (show s)
   | List (Sym f :: args) -> Call (f, List.map expr_of_sexp args)
   | s -> error "bad expression: %s" (show s)
 

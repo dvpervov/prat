@@ -39,3 +39,49 @@ let, do and unit:
   $ prat let.prat
   $ ./let
   [23]
+
+Externs with exact C types:
+
+  $ cat > hi.prat <<'X'
+  > (extern putchar ((c i32)) i32 ! {io})
+  > (defn main () i64 (do (putchar 72) (putchar 105) (putchar 10) 0))
+  > X
+  $ prat hi.prat
+  $ ./hi
+  Hi
+
+Literals take their type from context:
+
+  $ cat > lit.prat <<'X'
+  > (defn g ((x u8)) u8 x)
+  > (defn main () i64
+  >   (let ((x i32 5) (y (+ 1 x)) (z (if true 2 x)))
+  >     (as i64 (+ (+ y z) (as i32 (g 3))))))
+  > X
+  $ prat lit.prat
+  $ ./lit
+  [11]
+
+Wrapping per width:
+
+  $ printf '(defn main () i64 (let ((x i8 127)) (as i64 (+ x 1))))' > w8.prat
+  $ prat w8.prat
+  $ ./w8
+  [128]
+
+  $ printf '(defn main () i64 (let ((a u32 0)) (as i64 (%% (- a 1) 256))))' > wu32.prat
+  $ prat wu32.prat
+  $ ./wu32
+  [255]
+
+  $ printf '(defn main () i64 (let ((a u16 65535)) (as i64 (* a a))))' > wu16.prat
+  $ prat wu16.prat
+  $ ./wu16
+  [1]
+
+Unsigned comparison:
+
+  $ printf '(defn main () i64 (let ((a u8 200) (b u8 100)) (if (> a b) 1 0)))' > cmp.prat
+  $ prat cmp.prat
+  $ ./cmp
+  [1]

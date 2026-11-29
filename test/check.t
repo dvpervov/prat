@@ -94,3 +94,35 @@ Errors:
   $ prat a.prat
   error: in f: body has type unit, declared i64
   [1]
+
+Integer types:
+
+  $ printf '(defn f () u8 300)' > a.prat
+  $ prat a.prat
+  error: in f: 300 does not fit u8
+  [1]
+
+  $ printf '(defn f () u8 -1)' > a.prat
+  $ prat a.prat
+  error: in f: -1 does not fit u8
+  [1]
+
+  $ printf '(defn f () i8 (+ 1 200))' > a.prat
+  $ prat a.prat
+  error: in f: 200 does not fit i8
+  [1]
+
+  $ printf '(defn f ((a i32) (b i64)) i32 (+ a b))' > a.prat
+  $ prat a.prat
+  error: in f: + cannot be applied to (i32 i64)
+  [1]
+
+  $ printf '(defn f () i32 (as i32 true))' > a.prat
+  $ prat a.prat
+  error: in f: cannot convert bool to i32
+  [1]
+
+  $ printf '(defn g ((x i32)) i32 x) (defn f () i32 (let ((y 5)) (g y)))' > a.prat
+  $ prat a.prat
+  error: in f: g expects (i32), got (i64)
+  [1]

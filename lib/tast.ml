@@ -8,6 +8,7 @@ and desc =
   | If of expr * expr * expr
   | Let of (string * expr) list * expr
   | Do of expr list
+  | As of expr
 
 type decl =
   | Defn of {

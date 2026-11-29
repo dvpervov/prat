@@ -4,7 +4,10 @@ exception Error of string
 
 let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
 
-let show_ty = function TI64 -> "i64" | TBool -> "bool" | TUnit -> "unit"
+let show_ty = function
+  | TInt { signed; bits } -> (if signed then "i" else "u") ^ string_of_int bits
+  | TBool -> "bool"
+  | TUnit -> "unit"
 let show_tys ts = "(" ^ String.concat " " (List.map show_ty ts) ^ ")"
 
 let arith = [ "+"; "-"; "*"; "/"; "%" ]
@@ -13,10 +16,12 @@ let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
 let builtins = arith @ comparison @ equality @ logic @ [ "not" ]
 
+let is_int = function TInt _ -> true | _ -> false
+
 let builtin f ts =
   match ts with
-  | [ TI64; TI64 ] when List.mem f arith -> Some TI64
-  | [ TI64; TI64 ] when List.mem f comparison -> Some TBool
+  | [ a; b ] when is_int a && a = b && List.mem f arith -> Some a
+  | [ a; b ] when is_int a && a = b && List.mem f comparison -> Some TBool
   | [ a; b ] when a = b && List.mem f equality -> Some TBool
   | [ TBool; TBool ] when List.mem f logic -> Some TBool
   | [ TBool ] when f = "not" -> Some TBool
@@ -24,55 +29,115 @@ let builtin f ts =
 
 let mk desc ty = { Tast.desc; ty }
 
+let fits n = function
+  | TInt { signed = true; bits = 64 } -> true
+  | TInt { signed = false; bits = 64 } -> Int64.compare n 0L >= 0
+  | TInt { signed = true; bits } ->
+      let hi = Int64.shift_left 1L (bits - 1) in
+      Int64.compare n (Int64.neg hi) >= 0 && Int64.compare n hi < 0
+  | TInt { signed = false; bits } ->
+      Int64.compare n 0L >= 0 && Int64.compare n (Int64.shift_left 1L bits) < 0
+  | _ -> false
+
 let rec infer sigs env (e : expr) : Tast.expr =
   match e with
-  | Int n -> mk (Tast.Int n) TI64
+  | Int n -> mk (Tast.Int n) i64
   | Bool b -> mk (Tast.Bool b) TBool
   | Var x -> (
       match List.assoc_opt x env with
       | Some t -> mk (Tast.Var x) t
       | None -> error "unknown variable %s" x)
   | If (c, a, b) ->
-      let c = infer sigs env c in
-      if c.ty <> TBool then error "if condition has type %s, expected bool" (show_ty c.ty);
-      let a = infer sigs env a in
-      let b = infer sigs env b in
-      if a.ty <> b.ty then error "if branches have types %s and %s" (show_ty a.ty) (show_ty b.ty);
-      mk (Tast.If (c, a, b)) a.ty
+      let a, b = pair sigs env a b in
+      if_ sigs env c a b
   | Let (bindings, body) ->
-      let bind (env, acc) (x, ann, e) =
-        if List.mem_assoc x env then error "%s is already defined" x;
-        let e = infer sigs env e in
-        (match ann with
-        | Some a when a <> e.Tast.ty ->
-            error "%s is declared %s, but has type %s" x (show_ty a) (show_ty e.ty)
-        | _ -> ());
-        ((x, e.ty) :: env, (x, e) :: acc)
-      in
-      let env, bindings = List.fold_left bind (env, []) bindings in
+      let env, bindings = bind_all sigs env bindings in
       let body = infer sigs env body in
-      mk (Tast.Let (List.rev bindings, body)) body.ty
+      mk (Tast.Let (bindings, body)) body.ty
   | Do es ->
       let es = List.map (infer sigs env) es in
-      let ty = match List.rev es with [] -> TUnit | last :: _ -> last.ty in
-      mk (Tast.Do es) ty
-  | Call (f, args) ->
+      do_ es
+  | As (t, e) ->
+      let e = infer sigs env e in
+      if not (is_int e.ty && is_int t) then
+        error "cannot convert %s to %s" (show_ty e.ty) (show_ty t);
+      mk (Tast.As e) t
+  | Call (f, [ a; b ]) when List.mem f builtins ->
+      let (a : Tast.expr), (b : Tast.expr) = pair sigs env a b in
+      call f [ a; b ] (builtin_ty f [ a.ty; b.ty ])
+  | Call (f, args) when List.mem f builtins ->
       let args = List.map (infer sigs env) args in
-      let ts = List.map (fun (a : Tast.expr) -> a.ty) args in
-      let ty =
-        if List.mem f builtins then
-          match builtin f ts with
-          | Some t -> t
-          | None -> error "%s cannot be applied to %s" f (show_tys ts)
-        else
-          match List.assoc_opt f sigs with
-          | None -> error "unknown function %s" f
-          | Some (params, ret) ->
-              if ts <> params then
-                error "%s expects %s, got %s" f (show_tys params) (show_tys ts);
-              ret
-      in
-      mk (Tast.Call (f, args)) ty
+      call f args (builtin_ty f (List.map (fun (a : Tast.expr) -> a.ty) args))
+  | Call (f, args) -> (
+      match List.assoc_opt f sigs with
+      | None -> error "unknown function %s" f
+      | Some (params, ret) ->
+          let args =
+            if List.length args = List.length params then List.map2 (check sigs env) args params
+            else List.map (infer sigs env) args
+          in
+          let ts = List.map (fun (a : Tast.expr) -> a.ty) args in
+          if ts <> params then error "%s expects %s, got %s" f (show_tys params) (show_tys ts);
+          call f args ret)
+
+and check sigs env (e : expr) (expected : ty) : Tast.expr =
+  match e with
+  | Int n when is_int expected ->
+      if not (fits n expected) then error "%Ld does not fit %s" n (show_ty expected);
+      mk (Tast.Int n) expected
+  | Call (f, [ a; b ]) when List.mem f arith && is_int expected ->
+      let a = check sigs env a expected and b = check sigs env b expected in
+      call f [ a; b ] (builtin_ty f [ a.ty; b.ty ])
+  | If (c, a, b) -> if_ sigs env c (check sigs env a expected) (check sigs env b expected)
+  | Let (bindings, body) ->
+      let env, bindings = bind_all sigs env bindings in
+      let body = check sigs env body expected in
+      mk (Tast.Let (bindings, body)) body.ty
+  | Do es -> (
+      match List.rev es with
+      | [] -> do_ []
+      | last :: init ->
+          let init = List.map (infer sigs env) (List.rev init) in
+          do_ (init @ [ check sigs env last expected ]))
+  | _ -> infer sigs env e
+
+and if_ sigs env c (a : Tast.expr) (b : Tast.expr) =
+  let c = infer sigs env c in
+  if c.ty <> TBool then error "if condition has type %s, expected bool" (show_ty c.ty);
+  if a.ty <> b.ty then error "if branches have types %s and %s" (show_ty a.ty) (show_ty b.ty);
+  mk (Tast.If (c, a, b)) a.ty
+
+and bind_all sigs env bindings =
+  let bind (env, acc) (x, ann, e) =
+    if List.mem_assoc x env then error "%s is already defined" x;
+    let e =
+      match ann with
+      | None -> infer sigs env e
+      | Some a ->
+          let e = check sigs env e a in
+          if a <> e.ty then error "%s is declared %s, but has type %s" x (show_ty a) (show_ty e.ty);
+          e
+    in
+    ((x, e.ty) :: env, (x, e) :: acc)
+  in
+  let env, bindings = List.fold_left bind (env, []) bindings in
+  (env, List.rev bindings)
+
+and do_ (es : Tast.expr list) =
+  let ty = match List.rev es with [] -> TUnit | last :: _ -> last.ty in
+  mk (Tast.Do es) ty
+
+and pair sigs env a0 b0 =
+  let a = infer sigs env a0 in
+  let b = check sigs env b0 a.ty in
+  if a.ty = b.ty then (a, b) else (check sigs env a0 b.ty, b)
+
+and call f args ty = mk (Tast.Call (f, args)) ty
+
+and builtin_ty f ts =
+  match builtin f ts with
+  | Some t -> t
+  | None -> error "%s cannot be applied to %s" f (show_tys ts)
 
 let decl_name = function Defn { name; _ } | Extern { name; _ } -> name
 
@@ -96,7 +161,7 @@ let check_decl sigs : decl -> Tast.decl = function
   | Defn { name; params; ret; effects; body } ->
       check_unique ("parameter in " ^ name ^ ":") (List.map fst params);
       let body =
-        try infer sigs params body
+        try check sigs params body ret
         with Error msg -> error "in %s: %s" name msg
       in
       if body.ty <> ret then

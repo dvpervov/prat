@@ -22,11 +22,17 @@ let is_c_ident s =
        (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false)
        s
 
-let c_ty = function TI64 -> "int64_t" | TBool -> "bool" | TUnit -> "prat_unit"
+let c_ty = function
+  | TInt { signed; bits } -> (if signed then "int" else "uint") ^ string_of_int bits ^ "_t"
+  | TBool -> "bool"
+  | TUnit -> "prat_unit"
+
+let c_uwork = function TInt { bits = 64; _ } -> "uint64_t" | _ -> "uint32_t"
 let c_var x = "v_" ^ escape x
 
-let c_int n =
-  if n = Int64.min_int then "INT64_MIN" else Printf.sprintf "INT64_C(%Ld)" n
+let c_int n ty =
+  let lit = if n = Int64.min_int then "INT64_MIN" else Printf.sprintf "INT64_C(%Ld)" n in
+  if ty = i64 then lit else Printf.sprintf "((%s)%s)" (c_ty ty) lit
 
 let wrapping = [ ("+", "+"); ("-", "-"); ("*", "*") ]
 
@@ -36,7 +42,8 @@ let plain =
 
 let rec c_expr c_fn e =
   match e.desc with
-  | Int n -> c_int n
+  | Int n -> c_int n e.ty
+  | As x -> Printf.sprintf "((%s)%s)" (c_ty e.ty) (c_expr c_fn x)
   | Bool b -> if b then "true" else "false"
   | Var x -> c_var x
   | If (c, a, b) ->
@@ -48,8 +55,9 @@ let rec c_expr c_fn e =
   | Do es -> Printf.sprintf "({ %s; })" (String.concat "; " (List.map (c_expr c_fn) es))
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
   | Call (op, [ a; b ]) when List.mem_assoc op wrapping ->
-      Printf.sprintf "((int64_t)((uint64_t)%s %s (uint64_t)%s))"
-        (c_expr c_fn a) (List.assoc op wrapping) (c_expr c_fn b)
+      let u = c_uwork a.ty in
+      Printf.sprintf "((%s)((%s)%s %s (%s)%s))" (c_ty a.ty) u (c_expr c_fn a)
+        (List.assoc op wrapping) u (c_expr c_fn b)
   | Call (op, [ a; b ]) when List.mem_assoc op plain ->
       Printf.sprintf "(%s %s %s)" (c_expr c_fn a) (List.assoc op plain) (c_expr c_fn b)
   | Call (f, args) ->
@@ -71,7 +79,7 @@ let program decls =
   in
   let has_main =
     List.exists
-      (function Defn { name = "main"; params = []; ret = TI64; _ } -> true | _ -> false)
+      (function Defn { name = "main"; params = []; ret; _ } -> ret = i64 | _ -> false)
       decls
   in
   if not has_main then error "missing (defn main () i64 ...)";

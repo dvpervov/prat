@@ -3,9 +3,9 @@
   error: fail needs a tag set: (fail {tag ...})
   [1]
 
-  $ printf '(defn f ((x u8)) i64 x)' > a.prat
+  $ printf '(defn f ((x u7)) i64 x)' > a.prat
   $ prat a.prat
-  error: unknown type: u8
+  error: unknown type: u7
   [1]
 
   $ printf '(defn f ((x i64)) i64 (if x 1))' > a.prat
@@ -31,4 +31,14 @@
   $ printf '(defn f () i64 (let ((x 1))))' > a.prat
   $ prat a.prat
   error: bad let: (let ((x 1)))
+  [1]
+
+  $ printf '(defn f () i32 (as i32))' > a.prat
+  $ prat a.prat
+  error: bad as: (as i32)
+  [1]
+
+  $ printf '(defn f () u128 1)' > a.prat
+  $ prat a.prat
+  error: unknown type: u128
   [1]
