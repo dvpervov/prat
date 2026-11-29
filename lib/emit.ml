@@ -89,6 +89,7 @@ let ends_with_decl e =
   | _ -> false
 
 let temp_counter = ref 0
+let current_ret = ref TUnit
 let enums : (string * (string list * (string * (string * ty) list) list)) list ref = ref []
 let structs : (string * (string * ty) list) list ref = ref []
 let c_variant v = "u_" ^ escape v
@@ -149,6 +150,25 @@ let rec c_expr c_fn e =
       in
       Printf.sprintf "({ %s prat_v; prat_v.tag = %d; %sprat_v; })" (c_ty e.ty)
         (tag_of (enum_name e.ty) v) (String.concat "" sets)
+  | Try x ->
+      let fn_ret = !current_ret in
+      let ok, bad, field =
+        match x.ty with
+        | TNamed ("result", _) -> ("ok", "err", Some "error")
+        | _ -> ("some", "none", None)
+      in
+      let en = enum_name x.ty in
+      let pass =
+        match field with
+        | Some f ->
+            Printf.sprintf "prat_ret.u.%s.%s = prat_x.u.%s.%s; " (c_variant bad) (c_field f) (c_variant bad)
+              (c_field f)
+        | None -> ""
+      in
+      Printf.sprintf
+        "({ %s prat_x = %s; if (prat_x.tag == %d) { %s prat_ret; prat_ret.tag = %d; %sreturn prat_ret; } prat_x.u.%s.%s; })"
+        (c_ty x.ty) (c_expr c_fn x) (tag_of en bad) (c_ty fn_ret) (tag_of en bad) pass (c_variant ok)
+        (c_field "value")
   | Match (m, arms) ->
       let en = enum_name m.ty in
       let n = List.length arms in
@@ -741,7 +761,8 @@ let program decls =
   List.iter (fun d -> Option.iter (Printf.bprintf b "%s;\n") (header d)) decls;
   List.iter
     (function
-      | Defn { body; _ } as d ->
+      | Defn { body; ret; _ } as d ->
+          current_ret := ret;
           Printf.bprintf b "\n%s {\n  return %s;\n}\n" (Option.get (header d)) (c_expr c_fn body)
       | Extern _ | Struct _ | Enum _ -> ())
     decls;

@@ -182,7 +182,7 @@ Implemented: single-file rule, `project.prat` with targets and defaults, package
 
 ## Errors
 
-Designed, not implemented yet (except `result`, which is in the prelude). Syntax is illustrative.
+Implemented: `result` (prelude) and `?` with matching error types. Not yet: `error`, `deferror`, `error-as`.
 
 - Errors are values carried in `result`, like Go's `(T, error)`. There is no failure effect.
 - `?` propagates errors, like Go's `if err != nil { return err }` in one form:

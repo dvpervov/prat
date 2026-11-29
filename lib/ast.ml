@@ -31,6 +31,7 @@ type expr =
   | Field of expr * string
   | SetField of expr * string * expr
   | Match of expr * (pattern * expr) list
+  | Try of expr
 
 and pattern = PVariant of string * string list | PWild
 
@@ -109,6 +110,10 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "set" :: _) as s -> error "bad set: %s" (show s)
   | List [ Sym "."; e; Sym f ] when not (is_keyword f) -> Field (expr_of_sexp e, f)
   | List (Sym "." :: _) as s -> error "bad field access: %s" (show s)
+  | List [ Sym "?"; (List _ as e) ] -> Try (expr_of_sexp e)
+  | List [ Sym "?"; Sym x ] -> Try (Var x)
+  | List (Sym "?" :: Sym f :: (_ :: _ as args)) -> Try (Call (f, List.map expr_of_sexp args))
+  | List (Sym "?" :: _) as s -> error "bad ?: %s" (show s)
   | List (Sym "match" :: e :: (_ :: _ as arms)) ->
       let pattern = function
         | Sexp.Sym "_" -> PWild

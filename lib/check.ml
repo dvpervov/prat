@@ -329,6 +329,23 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | Call (f, args) when List.mem_assoc f !structs || split_variant f <> None ->
       positional sigs env f args None
   | Match (e, arms) -> match_ sigs env e arms None
+  | Try e ->
+      let e =
+        match e with
+        | Var f when (not (List.mem_assoc f env)) && List.mem_assoc f sigs -> infer sigs env (Call (f, []))
+        | e -> infer sigs env e
+      in
+      let ret = !current_ret in
+      let value =
+        match (e.ty, ret) with
+        | TNamed ("result", [ t; err ]), TNamed ("result", [ _; err' ]) when err = err' -> t
+        | TNamed ("option", [ t ]), TNamed ("option", [ _ ]) -> t
+        | (TNamed ("result", [ _; _ ]) | TNamed ("option", [ _ ])), _ ->
+            error "? on %s needs the function to return a matching result or option, but it returns %s"
+              (show_ty e.ty) (show_ty ret)
+        | t, _ -> error "? needs a result or option, got %s" (show_ty t)
+      in
+      mk (Tast.Try e) value
   | Field (e, f) ->
       let e = infer sigs env e in
       reveal e.ty "access its fields";
@@ -558,9 +575,13 @@ and do_block sigs env es expected =
   mk (Tast.Do es) ty
 
 and pair sigs env a0 b0 =
-  let a = infer sigs env a0 in
-  let b = check sigs env b0 a.ty in
-  if a.ty = b.ty then (a, b) else (check sigs env a0 b.ty, b)
+  match infer sigs env a0 with
+  | a ->
+      let b = check sigs env b0 a.ty in
+      if a.ty = b.ty then (a, b) else (check sigs env a0 b.ty, b)
+  | exception Error _ ->
+      let b = infer sigs env b0 in
+      (check sigs env a0 b.ty, b)
 
 and call f args ty = mk (Tast.Call (f, args)) ty
 

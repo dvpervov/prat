@@ -74,6 +74,7 @@ let rec expr ctx e =
   | Construct (s, fields) -> Construct (name ctx s, List.map (fun (f, e) -> (f, ex e)) fields)
   | Field (e, f) -> Field (ex e, f)
   | SetField (place, f, v) -> SetField (ex place, f, ex v)
+  | Try e -> Try (ex e)
   | Match (e, arms) ->
       let arm (p, body) =
         (match p with
