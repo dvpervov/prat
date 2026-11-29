@@ -1,4 +1,4 @@
-type ty = TI64 | TBool
+type ty = TI64 | TBool | TUnit
 
 type effect = Io | Mut | Fail of string list | Label of string
 
@@ -8,6 +8,8 @@ type expr =
   | Var of string
   | Call of string * expr list
   | If of expr * expr * expr
+  | Let of (string * ty option * expr) list * expr
+  | Do of expr list
 
 type decl =
   | Defn of {
@@ -32,6 +34,7 @@ let show = Sexp.to_string
 let ty_of_sexp : Sexp.t -> ty = function
   | Sym "i64" -> TI64
   | Sym "bool" -> TBool
+  | Sym "unit" -> TUnit
   | s -> error "unknown type: %s" (show s)
 
 let param_of_sexp : Sexp.t -> string * ty = function
@@ -57,8 +60,17 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | Sym x -> Var x
   | List [ Sym "if"; c; a; b ] -> If (expr_of_sexp c, expr_of_sexp a, expr_of_sexp b)
   | List (Sym "if" :: _) as s -> error "bad if: %s" (show s)
+  | List [ Sym "let"; List bindings; body ] ->
+      Let (List.map binding_of_sexp bindings, expr_of_sexp body)
+  | List (Sym "let" :: _) as s -> error "bad let: %s" (show s)
+  | List (Sym "do" :: es) -> Do (List.map expr_of_sexp es)
   | List (Sym f :: args) -> Call (f, List.map expr_of_sexp args)
   | s -> error "bad expression: %s" (show s)
+
+and binding_of_sexp : Sexp.t -> string * ty option * expr = function
+  | List [ Sym x; e ] -> (x, None, expr_of_sexp e)
+  | List [ Sym x; t; e ] -> (x, Some (ty_of_sexp t), expr_of_sexp e)
+  | s -> error "bad binding: %s" (show s)
 
 let signature_of_sexp (rest : Sexp.t list) =
   match rest with

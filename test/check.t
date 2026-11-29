@@ -69,3 +69,28 @@ Errors:
   $ prat a.prat
   error: duplicate parameter in f: x
   [1]
+
+  $ printf '(defn f ((x i64)) i64 (let ((x 1)) x))' > a.prat
+  $ prat a.prat
+  error: in f: x is already defined
+  [1]
+
+  $ printf '(defn f () i64 (let ((y 1) (y 2)) y))' > a.prat
+  $ prat a.prat
+  error: in f: y is already defined
+  [1]
+
+  $ printf '(defn f () i64 (let ((y bool 1)) y))' > a.prat
+  $ prat a.prat
+  error: in f: y is declared bool, but has type i64
+  [1]
+
+  $ printf '(defn f () i64 (do 1 true))' > a.prat
+  $ prat a.prat
+  error: in f: body has type bool, declared i64
+  [1]
+
+  $ printf '(defn f () i64 (do))' > a.prat
+  $ prat a.prat
+  error: in f: body has type unit, declared i64
+  [1]

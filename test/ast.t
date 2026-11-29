@@ -22,3 +22,13 @@
   $ prat a.prat
   error: bad top-level form: (foo)
   [1]
+
+  $ printf '(defn f () i64 (let (x 1) x))' > a.prat
+  $ prat a.prat
+  error: bad binding: x
+  [1]
+
+  $ printf '(defn f () i64 (let ((x 1))))' > a.prat
+  $ prat a.prat
+  error: bad let: (let ((x 1)))
+  [1]

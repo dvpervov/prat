@@ -25,3 +25,17 @@ Arithmetic wraps on overflow:
   $ prat ext.prat
   error: extern bad-name is not a valid C name
   [1]
+
+let, do and unit:
+
+  $ cat > let.prat <<'X'
+  > (defn twice ((x i64)) i64 (let ((y (* x 2)) (z i64 (+ y 0))) z))
+  > (defn nothing () unit (do))
+  > (defn main () i64
+  >   (do (nothing)
+  >       (twice 3)
+  >       (let ((a (twice 10)) (b (do 1 2 3)) (u (nothing))) (+ a b))))
+  > X
+  $ prat let.prat
+  $ ./let
+  [23]

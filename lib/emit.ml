@@ -21,7 +21,7 @@ let is_c_ident s =
        (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false)
        s
 
-let c_ty = function TI64 -> "int64_t" | TBool -> "bool"
+let c_ty = function TI64 -> "int64_t" | TBool -> "bool" | TUnit -> "prat_unit"
 let c_var x = "v_" ^ escape x
 
 let c_int n =
@@ -39,6 +39,11 @@ let rec c_expr c_fn = function
   | Var x -> c_var x
   | If (c, a, b) ->
       Printf.sprintf "(%s ? %s : %s)" (c_expr c_fn c) (c_expr c_fn a) (c_expr c_fn b)
+  | Let (bindings, body) ->
+      let decl (x, _, e) = Printf.sprintf "__auto_type %s = %s; " (c_var x) (c_expr c_fn e) in
+      Printf.sprintf "({ %s%s; })" (String.concat "" (List.map decl bindings)) (c_expr c_fn body)
+  | Do [] -> "((prat_unit)0)"
+  | Do es -> Printf.sprintf "({ %s; })" (String.concat "; " (List.map (c_expr c_fn) es))
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
   | Call (op, [ a; b ]) when List.mem_assoc op wrapping ->
       Printf.sprintf "((int64_t)((uint64_t)%s %s (uint64_t)%s))"
@@ -69,7 +74,8 @@ let program decls =
   in
   if not has_main then error "missing (defn main () i64 ...)";
   let b = Buffer.create 1024 in
-  Buffer.add_string b "#include <stdint.h>\n#include <stdbool.h>\n\n";
+  Buffer.add_string b
+    "#include <stdint.h>\n#include <stdbool.h>\n\ntypedef uint8_t prat_unit;\n\n";
   List.iter (fun d -> Printf.bprintf b "%s;\n" (header d)) decls;
   List.iter
     (function

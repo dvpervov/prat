@@ -4,7 +4,7 @@ exception Error of string
 
 let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
 
-let show_ty = function TI64 -> "i64" | TBool -> "bool"
+let show_ty = function TI64 -> "i64" | TBool -> "bool" | TUnit -> "unit"
 let show_tys ts = "(" ^ String.concat " " (List.map show_ty ts) ^ ")"
 
 let arith = [ "+"; "-"; "*"; "/"; "%" ]
@@ -35,6 +35,17 @@ let rec infer sigs env = function
       let ta = infer sigs env a and tb = infer sigs env b in
       if ta <> tb then error "if branches have types %s and %s" (show_ty ta) (show_ty tb);
       ta
+  | Let (bindings, body) ->
+      let bind env (x, ann, e) =
+        if List.mem_assoc x env then error "%s is already defined" x;
+        let t = infer sigs env e in
+        (match ann with
+        | Some a when a <> t -> error "%s is declared %s, but has type %s" x (show_ty a) (show_ty t)
+        | _ -> ());
+        (x, t) :: env
+      in
+      infer sigs (List.fold_left bind env bindings) body
+  | Do es -> List.fold_left (fun _ e -> infer sigs env e) TUnit es
   | Call (f, args) -> (
       let ts = List.map (infer sigs env) args in
       if List.mem f builtins then
