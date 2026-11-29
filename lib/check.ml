@@ -150,6 +150,11 @@ let rec by_value seen t =
       List.iter (by_value (t :: seen)) fields
   | _ -> ()
 
+let rec has_zero = function
+  | TInt _ | TFloat _ | TBool | TUnit | TStr | TSlice _ | TNamed ("option", [ _ ]) -> true
+  | TNamed (n, []) when List.mem_assoc n !structs -> List.for_all (fun (_, t) -> has_zero t) (List.assoc n !structs)
+  | _ -> false
+
 let split_variant name =
   match String.index_opt name '.' with
   | Some i when i > 0 && i < String.length name - 1 ->
@@ -248,8 +253,10 @@ let rec infer sigs env (e : expr) : Tast.expr =
           es
       in
       mk (Tast.SliceLit es) (TSlice t)
-  | Make ((TSlice _ as t), Some n) ->
+  | Make ((TSlice et as t), Some n) ->
       check_ty t;
+      if not (has_zero et) then
+        error "make %s: %s has no zero value; build the slice with a vec" (show_ty t) (show_ty et);
       let n = check sigs env n i64 in
       if not (conforms n.ty i64) then error "make length has type %s, expected i64" (show_ty n.ty);
       mk (Tast.Make (Some n)) t

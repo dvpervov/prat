@@ -78,3 +78,39 @@ Iterating a map needs the explicit form:
   $ prat a.prat
   error: a.prat:1:17: in f: cannot iterate over i64 as a map
   [1]
+
+Only types with a zero value can be made with a length:
+
+  $ cat > zero.prat <<'X'
+  > (import "std/io" (println))
+  > (import "std/str" (concat))
+  > (defstruct point (x i64) (y i64) (name str) (tag (option i64)))
+  > (defn main () i64
+  >   (let ((ps (make (slice point) 2))
+  >         (os (make (slice (option str)) 2))
+  >         (ss (make (slice str) 3))
+  >         (nested (make (slice (slice i64)) 2)))
+  >     (println (match (at os 0) ((some s) (concat "some " s)) ((none) "none")))
+  >     (println (match (. (at ps 1) tag) ((some v) (str v)) ((none) "no tag")))
+  >     (println (concat "[" (. (at ps 0) name) "]"))
+  >     (+ (+ (len (at ss 2)) (len (at nested 1))) (. (at ps 0) x))))
+  > X
+  $ prat zero.prat && ./zero
+  none
+  no tag
+  []
+
+  $ printf '(defn main () i64 (len (make (slice buf) 1)))' > a.prat
+  $ prat a.prat
+  error: a.prat:1:24: in main: make (slice buf): buf has no zero value; build the slice with a vec
+  [1]
+
+  $ printf '(defenum color (red) (green)) (defn main () i64 (len (make (slice color) 1)))' > a.prat
+  $ prat a.prat
+  error: a.prat:1:54: in main: make (slice color): color has no zero value; build the slice with a vec
+  [1]
+
+  $ printf '(defstruct holder (items (vec i64))) (defn main () i64 (len (make (slice holder) 1)))' > a.prat
+  $ prat a.prat
+  error: a.prat:1:61: in main: make (slice holder): holder has no zero value; build the slice with a vec
+  [1]

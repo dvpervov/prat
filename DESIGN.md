@@ -105,7 +105,7 @@ Expression-based. Illustrative syntax:
 - `cond` with `else` has a value (branches must agree); without `else`, and `when`/`unless`, have type `unit`. They desugar to `if`, so errors mention `if` branches.
 - `for (i lo hi)` is half-open (`lo <= i < hi`), step 1. Bounds are evaluated once and share one integer type, which is `i`'s type. `i` is immutable.
 - `for (x xs)` iterates over a slice; `x` is an immutable copy of each element. The slice is evaluated once.
-- `(slice T e ...)` allocates a new slice; `(slice T)` is empty. `(make (slice T) n)` allocates `n` zeroed elements.
+- `(slice T e ...)` allocates a new slice; `(slice T)` is empty. `(make (slice T) n)` allocates `n` zero elements, and is allowed only when `T` has a natural zero: numbers, `bool`, `unit`, `str` (empty), slices (empty), `option` (`none`), and structs whose fields all have one. Other slices are built with a `vec` (`push`, then `to-slice`) or written as literals. Reference types (`buf`, `map`, `vec`, `error`) and other enums have no zero, so null references never exist.
 - `at` takes any integer index and is bounds-checked. Indexing uses `at` rather than `(xs i)`, keeping one meaning for call syntax.
 - `len` works on strings, slices and `buf`. `=` and `!=` work on integers, `bool`, `unit` and `str` only.
 - `(str x)` converts integers, `bool` (`true`/`false`) and `buf` to a new string.
@@ -231,8 +231,5 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Exact `import`/`export` syntax (hiding, aliases); how files of a package are compiled together.
 - Exponent syntax for float literals (`1e20`).
 - Generic structs.
-- Zero `vec` values are null references too, like `buf` and `map`.
-- Zero `map` values (e.g. inside `(make (slice (map K V)) n)`) are null references, like `buf`.
 - Nested patterns and equality on enums.
 - Structs: recursive structs (need pointers), equality, default field values, writing a field of a slice element.
-- Zero `buf` values (e.g. inside `(make (slice buf) n)`) are null references.
