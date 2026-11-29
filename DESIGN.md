@@ -64,7 +64,7 @@ Expression-based. Illustrative syntax:
 (extern name ((x T) ...) R ! {effects})
 (let ((x e) (y T e) ...) body)
 (var x e)  (var x T e)  (set x e)
-(if c a b)
+(if c a b)  (cond (c e ...) ... (else e ...))  (when c e ...)  (unless c e ...)
 (match e ((some x) ...) ((none) ...))
 (while c body)  (break)  (continue)
 (for (i lo hi) body)  (for (x xs) body)
@@ -96,7 +96,9 @@ Expression-based. Illustrative syntax:
 - Evaluation order is left to right: call arguments, operator operands, `for` bounds. `and`/`or` short-circuit.
 - `var` appears directly inside `do`; it is visible in the rest of that `do`. Annotation optional.
 - `set` works on `var`s only (not parameters or `let` bindings) and has type `unit`.
-- `while` and `for` have type `unit`; bodies are single expressions.
+- `while` and `for` have type `unit`.
+- Bodies of `defn`, `let`, `while`, `for`, `match` arms, `cond` branches and `when`/`unless` are implicit `do` blocks. `if` branches are single expressions.
+- `cond` with `else` has a value (branches must agree); without `else`, and `when`/`unless`, have type `unit`. They desugar to `if`, so errors mention `if` branches.
 - `for (i lo hi)` is half-open (`lo <= i < hi`), step 1. Bounds are evaluated once and share one integer type, which is `i`'s type. `i` is immutable.
 - `for (x xs)` iterates over a slice; `x` is an immutable copy of each element. The slice is evaluated once.
 - `(slice T e ...)` allocates a new slice; `(slice T)` is empty. `(make (slice T) n)` allocates `n` zeroed elements.
@@ -184,7 +186,7 @@ Implemented: single-file rule, `project.prat` with targets and defaults, package
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
 
 - Types: integers, `f32`, `f64`, `bool`, `unit`, `str`, `buf`, slices, maps, structs, enums, `never` (internal).
-- Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
+- Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `cond`, `when`, `unless`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
 - String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`, `at`, `sub`, `append-rune`.
 - Effect checking as described above.
 - Prelude (embedded in the compiler, `lib/prelude.ml`): `option`, `result`.

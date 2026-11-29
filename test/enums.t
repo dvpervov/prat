@@ -10,9 +10,9 @@ Parse errors:
   error: bad match: (match 1)
   [1]
 
-  $ printf '(defn f () i64 (match 1 ((a) 1 2)))' > a.prat
+  $ printf '(defn f () i64 (match 1 ((a))))' > a.prat
   $ prat a.prat
-  error: bad match arm: ((a) 1 2)
+  error: bad match arm: ((a))
   [1]
 
 Declaration errors:

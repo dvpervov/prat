@@ -99,8 +99,8 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | Sym x -> Var x
   | List [ Sym "if"; c; a; b ] -> If (expr_of_sexp c, expr_of_sexp a, expr_of_sexp b)
   | List (Sym "if" :: _) as s -> error "bad if: %s" (show s)
-  | List [ Sym "let"; List bindings; body ] ->
-      Let (List.map binding_of_sexp bindings, expr_of_sexp body)
+  | List (Sym "let" :: List bindings :: (_ :: _ as body)) ->
+      Let (List.map binding_of_sexp bindings, body_of_sexp body)
   | List (Sym "let" :: _) as s -> error "bad let: %s" (show s)
   | List (Sym "do" :: es) -> Do (List.map expr_of_sexp es)
   | List [ Sym "as"; t; e ] -> As (ty_of_sexp t, expr_of_sexp e)
@@ -124,16 +124,30 @@ let rec expr_of_sexp : Sexp.t -> expr = function
         | p -> error "bad pattern: %s" (show p)
       in
       let arm = function
-        | Sexp.List [ p; body ] -> (pattern p, expr_of_sexp body)
+        | Sexp.List (p :: (_ :: _ as body)) -> (pattern p, body_of_sexp body)
         | a -> error "bad match arm: %s" (show a)
       in
       Match (expr_of_sexp e, List.map arm arms)
   | List (Sym "match" :: _) as s -> error "bad match: %s" (show s)
-  | List [ Sym "while"; c; body ] -> While (expr_of_sexp c, expr_of_sexp body)
+  | List (Sym "while" :: c :: (_ :: _ as body)) -> While (expr_of_sexp c, body_of_sexp body)
   | List (Sym "while" :: _) as s -> error "bad while: %s" (show s)
-  | List [ Sym "for"; List [ Sym i; lo; hi ]; body ] ->
-      For (i, expr_of_sexp lo, expr_of_sexp hi, expr_of_sexp body)
-  | List [ Sym "for"; List [ Sym x; xs ]; body ] -> ForEach (x, expr_of_sexp xs, expr_of_sexp body)
+  | List (Sym "for" :: List [ Sym i; lo; hi ] :: (_ :: _ as body)) ->
+      For (i, expr_of_sexp lo, expr_of_sexp hi, body_of_sexp body)
+  | List (Sym "for" :: List [ Sym x; xs ] :: (_ :: _ as body)) ->
+      ForEach (x, expr_of_sexp xs, body_of_sexp body)
+  | List (Sym "when" :: c :: (_ :: _ as body)) -> If (expr_of_sexp c, discarded body, Do [])
+  | List (Sym "unless" :: c :: (_ :: _ as body)) -> If (expr_of_sexp c, Do [], discarded body)
+  | List (Sym ("when" | "unless" as k) :: _) as s -> error "bad %s: %s" k (show s)
+  | List (Sym "cond" :: clauses) as s ->
+      let has_else = List.exists (function Sexp.List (Sym "else" :: _) -> true | _ -> false) clauses in
+      let rec go = function
+        | [] -> Do []
+        | [ Sexp.List (Sym "else" :: (_ :: _ as body)) ] -> body_of_sexp body
+        | Sexp.List (test :: (_ :: _ as body)) :: rest when test <> Sym "else" ->
+            If (expr_of_sexp test, (if has_else then body_of_sexp body else discarded body), go rest)
+        | _ -> error "bad cond: %s" (show s)
+      in
+      go clauses
   | List (Sym "for" :: _) as s -> error "bad for: %s" (show s)
   | List (Sym "slice" :: t :: es) -> SliceLit (ty_of_sexp t, List.map expr_of_sexp es)
   | List (Sym "slice" :: _) as s -> error "bad slice: %s" (show s)
@@ -167,6 +181,10 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym f :: args) -> Call (f, List.map expr_of_sexp args)
   | s -> error "bad expression: %s" (show s)
 
+and body_of_sexp = function [ e ] -> expr_of_sexp e | es -> Do (List.map expr_of_sexp es)
+
+and discarded body = Do (List.map expr_of_sexp body @ [ Do [] ])
+
 and binding_of_sexp : Sexp.t -> string * ty option * expr = function
   | List [ Sym x; e ] -> (x, None, expr_of_sexp e)
   | List [ Sym x; t; e ] -> (x, Some (ty_of_sexp t), expr_of_sexp e)
@@ -185,8 +203,8 @@ let decl_of_sexp (s : Sexp.t) : decl =
   match s with
   | List (Sym "defn" :: rest) -> (
       match signature_of_sexp rest with
-      | name, params, ret, effects, [ body ] ->
-          Defn { name; params; ret; effects; body = expr_of_sexp body }
+      | name, params, ret, effects, (_ :: _ as body) ->
+          Defn { name; params; ret; effects; body = body_of_sexp body }
       | _ -> error "bad defn: %s" (show s))
   | List (Sym "extern" :: rest) -> (
       match signature_of_sexp rest with
