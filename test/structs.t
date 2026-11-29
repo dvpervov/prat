@@ -2,12 +2,12 @@ Parse errors:
 
   $ printf '(defstruct p (x))' > a.prat
   $ prat a.prat
-  error: bad field: (x)
+  error: a.prat:1:14: bad field: (x)
   [1]
 
   $ printf '(defn f () i64 (p :x))' > a.prat
   $ prat a.prat
-  error: bad named construction: (p :x)
+  error: a.prat:1:16: bad named construction: (p :x)
   [1]
 
   $ printf '(defn f () i64 :x)' > a.prat
@@ -17,7 +17,7 @@ Parse errors:
 
   $ printf '(defn f () i64 (. p))' > a.prat
   $ prat a.prat
-  error: bad field access: (. p)
+  error: a.prat:1:16: bad field access: (. p)
   [1]
 
 Declaration errors:
@@ -51,57 +51,57 @@ Use errors:
 
   $ printf '(defstruct p (x i64) (y i64)) (defn f () p (p 1))' > a.prat
   $ prat a.prat
-  error: in f: p has 2 fields, got 1 arguments
+  error: a.prat:1:44: in f: p has 2 fields, got 1 arguments
   [1]
 
   $ printf '(defstruct p (x i64) (y i64)) (defn f () p (p :x 1))' > a.prat
   $ prat a.prat
-  error: in f: missing field y in p
+  error: a.prat:1:44: in f: missing field y in p
   [1]
 
   $ printf '(defstruct p (x i64)) (defn f () p (p :x 1 :z 2))' > a.prat
   $ prat a.prat
-  error: in f: p has no field z
+  error: a.prat:1:36: in f: p has no field z
   [1]
 
   $ printf '(defstruct p (x i64)) (defn f () p (p :x 1 :x 2))' > a.prat
   $ prat a.prat
-  error: in f: duplicate field in p: x
+  error: a.prat:1:36: in f: duplicate field in p: x
   [1]
 
   $ printf '(defstruct p (x u8)) (defn f () p (p 300))' > a.prat
   $ prat a.prat
-  error: in f: 300 does not fit u8
+  error: a.prat:1:35: in f: 300 does not fit u8
   [1]
 
   $ printf '(defstruct p (x i64)) (defn f ((a p)) i64 (. a y))' > a.prat
   $ prat a.prat
-  error: in f: p has no field y
+  error: a.prat:1:43: in f: p has no field y
   [1]
 
   $ printf '(defn f ((a i64)) i64 (. a y))' > a.prat
   $ prat a.prat
-  error: in f: i64 is not a struct
+  error: a.prat:1:23: in f: i64 is not a struct
   [1]
 
   $ printf '(defstruct p (x i64)) (defn f ((a p)) unit (set (. a x) 1))' > a.prat
   $ prat a.prat
-  error: in f: cannot set a field of a: it is not a var
+  error: a.prat:1:44: in f: cannot set a field of a: it is not a var
   [1]
 
   $ printf '(defstruct p (x i64)) (defn f () unit (do (var a (p 1)) (set (. a x) true)))' > a.prat
   $ prat a.prat
-  error: in f: field x has type i64, but is set to bool
+  error: a.prat:1:57: in f: field x has type i64, but is set to bool
   [1]
 
   $ printf '(defstruct p (x i64)) (defn f ((a p)) i64 (let ((p 1)) p))' > a.prat
   $ prat a.prat
-  error: in f: p is already defined as a struct
+  error: a.prat:1:43: in f: p is already defined as a struct
   [1]
 
   $ printf '(defstruct p (x i64)) (defn f ((a p) (b p)) bool (= a b))' > a.prat
   $ prat a.prat
-  error: in f: = cannot be applied to (p p)
+  error: a.prat:1:50: in f: = cannot be applied to (p p)
   [1]
 
 Running:

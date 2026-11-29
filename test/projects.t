@@ -68,12 +68,12 @@ Errors:
 
   $ printf '(defn main () i64 (geo/area 1))' > main.prat
   $ prat build
-  error: main.prat: unknown package geo in geo/area
+  error: main.prat:1:19: unknown package geo in geo/area
   [1]
 
   $ printf '(import "geo") (defn main () i64 (geo/volume 1))' > main.prat
   $ prat build
-  error: main.prat: geo has no definition volume
+  error: main.prat:1:34: geo has no definition volume
   [1]
 
   $ printf '(import "geo") (import "x/geo") (defn main () i64 0)' > main.prat
@@ -186,7 +186,7 @@ Aliases and selected names:
 
   $ printf '(import "lib/geo" (area)) (defn main () i64 (let ((area 1)) area))' > main.prat
   $ prat build
-  error: main.prat: area is already defined as an import
+  error: main.prat:1:45: area is already defined as an import
   [1]
 
   $ printf '(import "lib/geo" :as a) (import "lib/geo" :as b (norm)) (import "lib/geo" :as c (norm)) (defn main () i64 0)' > main.prat
@@ -235,7 +235,7 @@ Only exported names are visible:
 
   $ printf '(import "lib/acc") (defn main () i64 (acc/secret))' > main.prat
   $ prat build
-  error: main.prat: acc does not export secret
+  error: main.prat:1:38: acc does not export secret
   [1]
 
   $ printf '(import "lib/acc" (secret)) (defn main () i64 0)' > main.prat
@@ -247,27 +247,27 @@ Abstract types hide their representation outside the package:
 
   $ printf '(import "lib/acc") (defn main () i64 (acc/value (acc/counter 5)))' > main.prat
   $ prat build
-  error: in main: lib/acc/counter is abstract here: cannot construct it
+  error: main.prat:1:49: in main: lib/acc/counter is abstract here: cannot construct it
   [1]
 
   $ printf '(import "lib/acc") (defn main () i64 (. (acc/new) n))' > main.prat
   $ prat build
-  error: in main: lib/acc/counter is abstract here: cannot access its fields
+  error: main.prat:1:38: in main: lib/acc/counter is abstract here: cannot access its fields
   [1]
 
   $ printf '(import "lib/acc") (defn main () i64 (do (var c (acc/new)) (set (. c n) 1) 0))' > main.prat
   $ prat build
-  error: in main: lib/acc/counter is abstract here: cannot set its fields
+  error: main.prat:1:60: in main: lib/acc/counter is abstract here: cannot set its fields
   [1]
 
   $ printf '(import "lib/acc") (defn main () i64 (match (acc/mood-of 2) ((happy) 1) ((sad) 0)))' > main.prat
   $ prat build
-  error: in main: lib/acc/mood is abstract here: cannot match on it
+  error: main.prat:1:38: in main: lib/acc/mood is abstract here: cannot match on it
   [1]
 
   $ printf '(import "lib/acc") (defn main () i64 (do (acc/mood-of 1) (let ((m acc/mood acc/mood.happy)) 0)))' > main.prat
   $ prat build
-  error: in main: lib/acc/mood is abstract here: cannot construct it
+  error: main.prat:1:58: in main: lib/acc/mood is abstract here: cannot construct it
   [1]
 
 Export errors:
@@ -327,5 +327,5 @@ std packages work in single files and projects, qualified or selected:
 
   $ printf '(defn main () i64 (let ((m (make (map str i64)))) (get m "a") 0))' > noimp.prat
   $ prat noimp.prat
-  error: in main: unknown function get
+  error: noimp.prat:1:51: in main: unknown function get
   [1]

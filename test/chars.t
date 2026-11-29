@@ -37,15 +37,15 @@ Errors:
 
   $ printf '(defn f () i64 \\ab)' > a.prat
   $ prat a.prat
-  error: bad character literal \ab
+  error: a.prat:1:16: bad character literal \ab
   [1]
 
   $ printf '(defn f () i64 \\u12)' > a.prat
   $ prat a.prat
-  error: bad character literal \u12
+  error: a.prat:1:16: bad character literal \u12
   [1]
 
   $ printf '(defn f () i64 (+ 1 \\ )))' > a.prat
   $ prat a.prat
-  error: bad character literal
+  error: a.prat:1:21: bad character literal
   [1]

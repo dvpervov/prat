@@ -1,18 +1,30 @@
+type pos = { file : string; line : int; col : int }
+
 type t =
   | Sym of string
   | Int of int64
   | Float of float
   | Str of string
   | Char of int
-  | List of t list
-  | Braces of t list
+  | List of pos * t list
+  | Braces of pos * t list
 
 exception Error = Lexer.Error
 
-let parse_all src =
+let prefix p = Printf.sprintf "%s:%d:%d: " p.file p.line p.col
+
+let pos_of (p : Lexing.position) = { file = p.pos_fname; line = p.pos_lnum; col = p.pos_cnum - p.pos_bol + 1 }
+
+let parse_all ?(file = "") src =
   let lexbuf = Lexing.from_string src in
+  Lexing.set_filename lexbuf file;
   let tok = ref (Lexer.token lexbuf) in
-  let next () = tok := Lexer.token lexbuf in
+  let tok_pos = ref (pos_of (Lexing.lexeme_start_p lexbuf)) in
+  let next () =
+    tok := Lexer.token lexbuf;
+    tok_pos := pos_of (Lexing.lexeme_start_p lexbuf)
+  in
+  let fail msg = raise (Error (prefix !tok_pos ^ msg)) in
   let rec form () =
     match !tok with
     | Lexer.SYM s -> next (); Sym s
@@ -20,11 +32,11 @@ let parse_all src =
     | FLOAT f -> next (); Float f
     | STR s -> next (); Str s
     | CHAR c -> next (); Char c
-    | LPAREN -> next (); List (items Lexer.RPAREN)
-    | LBRACE -> next (); Braces (items Lexer.RBRACE)
-    | RPAREN -> raise (Error "unexpected )")
-    | RBRACE -> raise (Error "unexpected }")
-    | EOF -> raise (Error "unexpected end of input")
+    | LPAREN -> let p = !tok_pos in next (); List (p, items Lexer.RPAREN)
+    | LBRACE -> let p = !tok_pos in next (); Braces (p, items Lexer.RBRACE)
+    | RPAREN -> fail "unexpected )"
+    | RBRACE -> fail "unexpected }"
+    | EOF -> fail "unexpected end of input"
   and items close =
     let rec go acc =
       if !tok = close then (next (); List.rev acc)
@@ -62,5 +74,5 @@ let rec to_string = function
   | Char 13 -> "\\return"
   | Char c when c > 32 && c < 127 -> "\\" ^ String.make 1 (Char.chr c)
   | Char c -> Printf.sprintf "\\u%04x" c
-  | List xs -> "(" ^ String.concat " " (List.map to_string xs) ^ ")"
-  | Braces xs -> "{" ^ String.concat " " (List.map to_string xs) ^ "}"
+  | List (_, xs) -> "(" ^ String.concat " " (List.map to_string xs) ^ ")"
+  | Braces (_, xs) -> "{" ^ String.concat " " (List.map to_string xs) ^ "}"

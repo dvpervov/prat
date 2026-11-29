@@ -13,13 +13,17 @@ type token =
 
 exception Error of string
 
-let named = function
+let fail lexbuf msg =
+  let p = Lexing.lexeme_start_p lexbuf in
+  raise (Error (Printf.sprintf "%s:%d:%d: %s" p.pos_fname p.pos_lnum (p.pos_cnum - p.pos_bol + 1) msg))
+
+let named lexbuf = function
   | "newline" -> 10
   | "space" -> 32
   | "tab" -> 9
   | "return" -> 13
   | w when String.length w = 1 -> Char.code w.[0]
-  | w -> raise (Error ("bad character literal \\" ^ w))
+  | w -> fail lexbuf ("bad character literal \\" ^ w)
 
 let decode s =
   let b i = Char.code s.[i] in
@@ -39,7 +43,8 @@ let word = ['a'-'z' 'A'-'Z'] ['a'-'z' 'A'-'Z' '0'-'9' '-']*
 let utf8 = ['\xc0'-'\xf7'] ['\x80'-'\xbf'] ['\x80'-'\xbf']? ['\x80'-'\xbf']?
 
 rule token = parse
-  | [' ' '\t' '\r' '\n']+ { token lexbuf }
+  | [' ' '\t' '\r']+     { token lexbuf }
+  | '\n'                 { Lexing.new_line lexbuf; token lexbuf }
   | "--" [^ '\n']*       { token lexbuf }
   | '('                  { LPAREN }
   | ')'                  { RPAREN }
@@ -49,10 +54,10 @@ rule token = parse
   | int as s             { INT (Int64.of_string s) }
   | float as s           { FLOAT (float_of_string s) }
   | '\\' 'u' (hex hex hex hex as h) { CHAR (int_of_string ("0x" ^ h)) }
-  | '\\' (word as w)     { CHAR (named w) }
+  | '\\' (word as w)     { CHAR (named lexbuf w) }
   | '\\' (utf8 as u)     { CHAR (decode u) }
   | '\\' (['!'-'~'] as c) { CHAR (Char.code c) }
-  | '\\'                 { raise (Error "bad character literal") }
+  | '\\'                 { fail lexbuf "bad character literal" }
   | sym as s             { SYM s }
   | eof                  { EOF }
 
@@ -62,6 +67,7 @@ and string buf = parse
   | "\\t"       { Buffer.add_char buf '\t'; string buf lexbuf }
   | "\\\""      { Buffer.add_char buf '"'; string buf lexbuf }
   | "\\\\"      { Buffer.add_char buf '\\'; string buf lexbuf }
-  | '\\' _ as s { raise (Error ("unknown escape " ^ s)) }
-  | eof         { raise (Error "unterminated string") }
+  | '\\' _ as s { fail lexbuf ("unknown escape " ^ s) }
+  | '\n'        { Lexing.new_line lexbuf; Buffer.add_char buf '\n'; string buf lexbuf }
+  | eof         { fail lexbuf "unterminated string" }
   | _ as c      { Buffer.add_char buf c; string buf lexbuf }

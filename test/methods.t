@@ -43,22 +43,22 @@ Errors:
 
   $ printf '(defstruct point (x i64)) (defn main () i64 (let ((p (point 1))) (p.size)))' > a.prat
   $ prat a.prat
-  error: in main: point has no method size
+  error: a.prat:1:66: in main: point has no method size
   [1]
 
   $ printf '(defstruct point (x i64)) (defn size ((n i64)) i64 n) (defn main () i64 (let ((p (point 1))) (p.size)))' > a.prat
   $ prat a.prat
-  error: in main: size is not a method of point: its first parameter has another type
+  error: a.prat:1:94: in main: size is not a method of point: its first parameter has another type
   [1]
 
   $ printf '(defn main () i64 (let ((n 5)) (n.abs)))' > a.prat
   $ prat a.prat
-  error: in main: i64 has no methods
+  error: a.prat:1:32: in main: i64 has no methods
   [1]
 
   $ printf '(defn main () i64 (let ((s "x")) (s.append "y") 0))' > a.prat
   $ prat a.prat
-  error: in main: str/append cannot be applied to (str str)
+  error: a.prat:1:34: in main: str/append cannot be applied to (str str)
   [1]
 
   $ printf '(defn f ((m (map str i64))) unit (m.put "a" 1)) (defn main () i64 0)' > a.prat
@@ -79,12 +79,12 @@ Methods across packages respect exports:
   > X
   $ printf '(import "geo") (defn main () i64 (let ((p (geo/make-point 3 4))) (p.norm)))' > main.prat
   $ prat build
-  error: main.prat: geo does not export make-point
+  error: main.prat:1:43: geo does not export make-point
   [1]
   $ sed -i 's/(export point norm)/(export point norm make-point)/' geo/geo.prat
   $ prat build && ./build/proj
   [7]
   $ printf '(import "geo") (defn main () i64 (let ((p (geo/make-point 3 4))) (p.secret)))' > main.prat
   $ prat build
-  error: in main: geo does not export secret
+  error: main.prat:1:66: in main: geo does not export secret
   [1]

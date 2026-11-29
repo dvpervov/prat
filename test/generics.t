@@ -6,7 +6,7 @@ Errors:
 
   $ cp defs.prat a.prat && printf '(defn f () i64 (let ((x option.none)) 0))' >> a.prat
   $ prat a.prat
-  error: in f: cannot infer the type of option.none
+  error: a.prat:2:16: in f: cannot infer the type of option.none
   [1]
 
   $ cp defs.prat a.prat && printf '(defn f ((o (option i64 bool))) i64 0)' >> a.prat
@@ -26,12 +26,12 @@ Errors:
 
   $ cp defs.prat a.prat && printf '(defn f () (option i64) (option.some true))' >> a.prat
   $ prat a.prat
-  error: in f: field value has type i64, got bool
+  error: a.prat:2:25: in f: field value has type i64, got bool
   [1]
 
   $ cp defs.prat a.prat && printf '(defn f ((o (option str))) i64 (match o ((some s) s) ((none) 0)))' >> a.prat
   $ prat a.prat
-  error: in f: match arms have types str and i64
+  error: a.prat:2:32: in f: match arms have types str and i64
   [1]
 
 Running:

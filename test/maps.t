@@ -7,32 +7,32 @@ Errors:
 
   $ printf '(import "std/map" (get)) (defn f ((m (map str i64))) i64 (match (get m 1) ((some v) v) ((none) 0)))' > a.prat
   $ prat a.prat
-  error: in f: map/get cannot be applied to ((map str i64) i64)
+  error: a.prat:1:65: in f: map/get cannot be applied to ((map str i64) i64)
   [1]
 
   $ printf '(import "std/map" (put)) (defn f ((m (map str i64))) unit ! {mut} (put m "a" true))' > a.prat
   $ prat a.prat
-  error: in f: map/put cannot be applied to ((map str i64) str bool)
+  error: a.prat:1:67: in f: map/put cannot be applied to ((map str i64) str bool)
   [1]
 
   $ printf '(defn f () i64 (len (make (map str i64) 3)))' > a.prat
   $ prat a.prat
-  error: in f: make (map str i64) takes no length
+  error: a.prat:1:21: in f: make (map str i64) takes no length
   [1]
 
   $ printf '(defn f () i64 (len (map str i64 ("a" true))))' > a.prat
   $ prat a.prat
-  error: in f: map value has type bool, expected i64
+  error: a.prat:1:21: in f: map value has type bool, expected i64
   [1]
 
   $ printf '(defn f ((a (map str i64))) bool (= a a))' > a.prat
   $ prat a.prat
-  error: in f: = cannot be applied to ((map str i64) (map str i64))
+  error: a.prat:1:34: in f: = cannot be applied to ((map str i64) (map str i64))
   [1]
 
   $ printf '(defn f ((m (map str i64))) unit (for (k k m) (do)))' > a.prat
   $ prat a.prat
-  error: in f: k is already defined
+  error: a.prat:1:34: in f: k is already defined
   [1]
 
   $ printf '(import "std/map" (put)) (defn f ((m (map str i64))) unit (put m "a" 1)) (defn main () i64 0)' > a.prat

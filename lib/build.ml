@@ -9,10 +9,10 @@ type import = { pkg : string; alias : string option; names : string list }
 let split_exports path (forms : Sexp.t list) =
   List.partition_map
     (function
-      | Sexp.List (Sym "export" :: items) as s ->
+      | Sexp.List (_, Sym "export" :: items) as s ->
           let item = function
             | Sexp.Sym n -> (n, false)
-            | List [ Sym n; Sym ".." ] -> (n, true)
+            | List (_, [ Sym n; Sym ".." ]) -> (n, true)
             | _ -> error "%s: bad export: %s" path (Sexp.to_string s)
           in
           Left (List.map item items)
@@ -23,24 +23,26 @@ let split_exports path (forms : Sexp.t list) =
 let split_imports path (forms : Sexp.t list) =
   List.partition_map
     (function
-      | Sexp.List (Sym "import" :: Str pkg :: rest) as s ->
+      | Sexp.List (_, Sym "import" :: Str pkg :: rest) as s ->
           let bad () = error "%s: bad import: %s" path (Sexp.to_string s) in
           let rec opts i = function
             | [] -> i
             | Sexp.Sym ":as" :: Sym a :: rest when i.alias = None && not (Ast.is_keyword a) ->
                 opts { i with alias = Some a } rest
-            | List names :: rest when i.names = [] && names <> [] ->
+            | List (_, names) :: rest when i.names = [] && names <> [] ->
                 opts
                   { i with names = List.map (function Sexp.Sym n -> n | _ -> bad ()) names }
                   rest
             | _ -> bad ()
           in
           Left (opts { pkg; alias = None; names = [] } rest)
-      | List (Sym "import" :: _) as s -> error "%s: bad import: %s" path (Sexp.to_string s)
+      | List (_, Sym "import" :: _) as s -> error "%s: bad import: %s" path (Sexp.to_string s)
       | form -> Right form)
     forms
 
-let prelude () = Ast.of_sexp (Sexp.parse_all Prelude.source)
+let prelude () = Ast.of_sexp (Sexp.parse_all ~file:"prelude" Prelude.source)
+
+let located path msg = if String.starts_with ~prefix:(path ^ ":") msg then msg else path ^ ": " ^ msg
 
 let compile ?(abstract = []) ?(hidden = []) decls ~c_path ~exe =
   Check.abstract := abstract;
@@ -98,13 +100,13 @@ let load_package root project entry rel =
   let file name =
     let path = if rel = "" then name else Filename.concat rel name in
     try
-      let imports, forms = split_imports path (Sexp.parse_all (read (Filename.concat root path))) in
+      let imports, forms = split_imports path (Sexp.parse_all ~file:path (read (Filename.concat root path))) in
       let exports, forms = split_exports path forms in
       List.iter (fun i -> validate_import project entry path i.pkg) imports;
       check_distinct path "named" (List.map qualifier imports);
       check_distinct path "bring in" (List.concat_map (fun (i : import) -> i.names) imports);
       { path; imports; exports; decls = Ast.of_sexp forms }
-    with Sexp.Error msg | Ast.Error msg -> error "%s: %s" path msg
+    with Sexp.Error msg | Ast.Error msg -> raise (Error (located path msg))
   in
   let files = List.map file names in
   let decls = List.concat_map (fun f -> f.decls) files in
@@ -203,12 +205,12 @@ let resolve entry packages =
             in
             let ctx = { Resolve.prefix = prefix rel; own = pkg.names; imports; selected; params = [] } in
             List.map (Resolve.decl ctx) f.decls
-          with Resolve.Error msg | Error msg -> error "%s: %s" f.path msg)
+          with Resolve.Error msg | Error msg -> raise (Error (located f.path msg)))
         pkg.files)
     packages
 
 let single path =
-  let imports, forms = split_imports path (Sexp.parse_all (read path)) in
+  let imports, forms = split_imports path (Sexp.parse_all ~file:path (read path)) in
   let _, forms = split_exports path forms in
   List.iter
     (fun i ->

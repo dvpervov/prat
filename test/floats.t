@@ -2,12 +2,12 @@ Errors:
 
   $ printf '(defn f () f64 (%% 1.5 2.0))' > a.prat
   $ prat a.prat
-  error: in f: % cannot be applied to (f64 f64)
+  error: a.prat:1:16: in f: % cannot be applied to (f64 f64)
   [1]
 
   $ printf '(defn f ((a f32) (b f64)) f64 (+ a b))' > a.prat
   $ prat a.prat
-  error: in f: + cannot be applied to (f32 f64)
+  error: a.prat:1:31: in f: + cannot be applied to (f32 f64)
   [1]
 
   $ printf '(defn f () i64 1.5)' > a.prat
@@ -17,7 +17,7 @@ Errors:
 
   $ printf '(defn f () bool (as bool 1.5))' > a.prat
   $ prat a.prat
-  error: in f: cannot convert f64 to bool
+  error: a.prat:1:17: in f: cannot convert f64 to bool
   [1]
 
 Running:

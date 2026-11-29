@@ -72,6 +72,14 @@ let fits n = function
 
 let conforms actual expected = actual = expected || actual = TNever
 let loop_depth = ref 0
+let current_pos : Sexp.pos option ref = ref None
+
+let at p f =
+  let saved = !current_pos in
+  current_pos := Some p;
+  let r = f () in
+  current_pos := saved;
+  r
 let current_ret = ref TUnit
 let structs : (string * (string * ty) list) list ref = ref []
 let enums : (string * (string list * (string * (string * ty) list) list)) list ref = ref []
@@ -159,6 +167,7 @@ let local_name sigs env x =
 
 let rec infer sigs env (e : expr) : Tast.expr =
   match e with
+  | At (p, e) -> at p (fun () -> infer sigs env e)
   | While (c, body) ->
       let c = infer sigs env c in
       if c.ty <> TBool then error "while condition has type %s, expected bool" (show_ty c.ty);
@@ -426,6 +435,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
       mk (Tast.Field (e, f)) (field_ty e.ty f)
   | SetField (place, f, v) ->
       let rec root = function
+        | At (_, e) -> root e
         | Var x -> (x, [])
         | Field (e, g) ->
             let x, path = root e in
@@ -464,6 +474,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
 
 and check sigs env (e : expr) (expected : ty) : Tast.expr =
   match e with
+  | At (p, e) -> at p (fun () -> check sigs env e expected)
   | Char c when is_int expected ->
       (match expected with
       | TInt { bits = 8; _ } when c >= 128 ->
@@ -642,7 +653,7 @@ and bind_all sigs env bindings =
 and do_block sigs env es expected =
   let rec go env acc = function
     | [] -> List.rev acc
-    | VarDecl (x, ann, e) :: rest ->
+    | (VarDecl (x, ann, e) | At (_, VarDecl (x, ann, e))) :: rest ->
         let e = binding sigs env x ann e in
         go ((x, (e.ty, true)) :: env) (mk (Tast.VarDecl (x, e)) TUnit :: acc) rest
     | [ last ] -> (
@@ -794,6 +805,7 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
       check_signature name params ret;
       current_ret := ret;
       current_pkg := owner name;
+      current_pos := None;
       let body =
         try
           let env =
@@ -804,7 +816,8 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
               [] params
           in
           check sigs env body ret
-        with Error msg -> error "in %s: %s" name msg
+        with Error msg ->
+          error "%sin %s: %s" (match !current_pos with Some p -> Sexp.prefix p | None -> "") name msg
       in
       if not (conforms body.ty ret) then
         error "in %s: body has type %s, declared %s" name (show_ty body.ty) (show_ty ret);

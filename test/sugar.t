@@ -2,29 +2,29 @@ Parse errors:
 
   $ printf '(defn f () i64 (cond (else 1) (true 2)))' > a.prat
   $ prat a.prat
-  error: bad cond: (cond (else 1) (true 2))
+  error: a.prat:1:16: bad cond: (cond (else 1) (true 2))
   [1]
 
   $ printf '(defn f () i64 (cond (true)))' > a.prat
   $ prat a.prat
-  error: bad cond: (cond (true))
+  error: a.prat:1:16: bad cond: (cond (true))
   [1]
 
   $ printf '(defn f () unit (when true))' > a.prat
   $ prat a.prat
-  error: bad when: (when true)
+  error: a.prat:1:17: bad when: (when true)
   [1]
 
   $ printf '(defn f () i64)' > a.prat
   $ prat a.prat
-  error: bad defn: (defn f () i64)
+  error: a.prat:1:1: bad defn: (defn f () i64)
   [1]
 
 cond with else has a value; arms must agree:
 
   $ printf '(defn f ((x i64)) i64 (cond ((< x 0) 1) (else true)))' > a.prat
   $ prat a.prat
-  error: in f: if branches have types i64 and bool
+  error: a.prat:1:23: in f: if branches have types i64 and bool
   [1]
 
 cond without else, when and unless are unit:

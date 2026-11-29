@@ -2,22 +2,22 @@ Errors:
 
   $ printf '(defn f () i64 (len (make (vec i64) 3)))' > a.prat
   $ prat a.prat
-  error: in f: make (vec i64) takes no length
+  error: a.prat:1:21: in f: make (vec i64) takes no length
   [1]
 
   $ printf '(defn f () i64 (len (vec i64 1 true)))' > a.prat
   $ prat a.prat
-  error: in f: vec element has type bool, expected i64
+  error: a.prat:1:21: in f: vec element has type bool, expected i64
   [1]
 
   $ printf '(defn f ((v (vec u8))) unit ! {mut} (v.push 300))' > a.prat
   $ prat a.prat
-  error: in f: 300 does not fit u8
+  error: a.prat:1:37: in f: 300 does not fit u8
   [1]
 
   $ printf '(defn f ((v (vec i64))) unit ! {mut} (v.push "x"))' > a.prat
   $ prat a.prat
-  error: in f: vec/push cannot be applied to ((vec i64) str)
+  error: a.prat:1:38: in f: vec/push cannot be applied to ((vec i64) str)
   [1]
 
   $ printf '(defn f ((v (vec i64))) unit (v.push 1)) (defn main () i64 0)' > a.prat

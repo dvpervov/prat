@@ -2,7 +2,12 @@ open Ast
 
 exception Error of string
 
-let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
+let pos : Sexp.pos option ref = ref None
+
+let error fmt =
+  Printf.ksprintf
+    (fun s -> raise (Error ((match !pos with Some p -> Sexp.prefix p | None -> "") ^ s)))
+    fmt
 
 type ctx = {
   prefix : string;
@@ -77,6 +82,12 @@ let rec expr ctx e =
   | Field (e, f) -> Field (ex e, f)
   | SetField (place, f, v) -> SetField (ex place, f, ex v)
   | Try e -> Try (ex e)
+  | At (p, e) ->
+      let saved = !pos in
+      pos := Some p;
+      let e = ex e in
+      pos := saved;
+      At (p, e)
   | ErrorAs (e, ty') -> ErrorAs (ex e, t ty')
   | Match (e, arms) ->
       let arm (p, body) =

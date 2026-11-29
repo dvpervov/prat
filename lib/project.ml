@@ -21,8 +21,9 @@ let rec find_root dir =
     if parent = dir then None else find_root parent
 
 let with_defaults root (e : Ast.expr) : Ast.expr =
+  let rec strip = function Ast.At (_, e) -> strip e | e -> e in
   let fields =
-    match e with
+    match strip e with
     | Construct ("project", fields) -> fields
     | Call ("project", []) -> []
     | _ -> error "%s must contain a (project ...) value" file
@@ -60,12 +61,13 @@ let load root =
   let src = In_channel.with_open_bin path In_channel.input_all in
   let value =
     try
-      match Sexp.parse_all src with
+      match Sexp.parse_all ~file src with
       | [ form ] ->
           let decls = Ast.of_sexp (Sexp.parse_all types) in
           Check.expr decls (with_defaults root (Ast.expr_of_sexp form)) (TNamed ("project", []))
       | _ -> error "%s must contain exactly one (project ...) value" file
-    with Sexp.Error msg | Ast.Error msg | Check.Error msg -> error "%s: %s" file msg
+    with Sexp.Error msg | Ast.Error msg | Check.Error msg ->
+      if String.starts_with ~prefix:(file ^ ":") msg then error "%s" msg else error "%s: %s" file msg
   in
   let project = fields value in
   let targets =
