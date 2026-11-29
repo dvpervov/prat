@@ -42,7 +42,8 @@ Separate **decisions** from **implementation**.
 - Slices are `{ptr, len}` views over GC-allocated elements; copying a slice shares its elements.
 - Function types: `(fn (A B) R ! {effects})`
 - `never`: bottom type of `break`, `continue` and `return`; fits any expected type. Not writable in source yet.
-- Strings: Go-style. `str` is an immutable `{ptr, len}`, UTF-8 by convention; separate mutable byte buffer; conversions copy.
+- Strings: Go-style. `str` is an immutable `{ptr, len}`, UTF-8 by convention; conversions copy.
+- `buf`: growable byte buffer for building strings; a reference, so copies share it.
 - Equality: nominal for named types, structural for unnamed (like Go).
 - Monomorphic. Generics are meta functions (e.g. `(vec i64)`), memoized.
 - Integer literals take their type from context (default `i64`) and are range-checked.
@@ -65,7 +66,7 @@ Expression-based. Illustrative syntax:
 (for (i lo hi) body)  (for (x xs) body)
 (do e1 ... en)
 (return e)  (return)
-(new T e)  (make (slice T) n)  (slice T e ...)
+(new T e)  (make (slice T) n)  (make buf)  (slice T e ...)
 (. s field)  (at xs i)  (set (at xs i) v)
 ```
 
@@ -81,7 +82,10 @@ Expression-based. Illustrative syntax:
 - `for (x xs)` iterates over a slice; `x` is an immutable copy of each element. The slice is evaluated once.
 - `(slice T e ...)` allocates a new slice; `(slice T)` is empty. `(make (slice T) n)` allocates `n` zeroed elements.
 - `at` takes any integer index and is bounds-checked. Indexing uses `at` rather than `(xs i)`, keeping one meaning for call syntax.
-- `len` works on strings and slices. `=` and `!=` work on integers, `bool`, `unit` and `str` only.
+- `len` works on strings, slices and `buf`. `=` and `!=` work on integers, `bool`, `unit` and `str` only.
+- `(str x)` converts integers, `bool` (`true`/`false`) and `buf` to a new string.
+- `(concat s ...)` joins strings with a single allocation.
+- `(append b s)` appends a string to a `buf`.
 - `(return)` is allowed only in functions returning `unit`.
 - Operators are calls to built-ins, all binary except `not`: `+ - * / %`, `< <= > >=`, `= !=`, `and or not`.
 - String built-ins: `print`, `println`, `len`. `=` on strings compares bytes.
@@ -91,7 +95,8 @@ Expression-based. Illustrative syntax:
 
 - Labels only; handlers may come later if needed.
 - Built-in: `io`, `fail`, `mut`. User-definable labels allowed.
-- `mut`: writes through pointers/slices, e.g. `(set (at xs i) v)`. Writes to `var` locals are free.
+- `mut`: writes through pointers/slices/buffers, e.g. `(set (at xs i) v)`, `(append b s)`. Writes to `var` locals are free.
+- Writes into a value allocated by a `let` binding in the same function (`make`, slice literal) are not `mut`: nobody else can observe them. `var` bindings and aliases do not qualify.
 - `fail` carries a Zig-style set of tags, no payload: `(fail {not-found denied})`. Sets merge.
 - Rich errors (e.g. parser positions): return a `result` sum type as data.
 - Written at decisions, inferred inside bodies. Until `decide` exists, every `defn` declares its effects.
@@ -105,8 +110,9 @@ Expression-based. Illustrative syntax:
 
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
 
-- Types: integers, `bool`, `unit`, `str`, slices, `never` (internal).
+- Types: integers, `bool`, `unit`, `str`, `buf`, slices, `never` (internal).
 - Forms: `defn`, `extern`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
+- String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`.
 - Effect checking as described above.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
 
@@ -119,4 +125,5 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Static ↔ meta value mapping (for testing bodies against specs).
 - Dependencies (Go-style).
 - Concrete syntax details (`match`, struct and sum type declarations).
-- Possible refinement: writes into memory allocated in the same function don't count as `mut`.
+- Zero `buf` values (e.g. inside `(make (slice buf) n)`) are null references.
+- C evaluation order of call arguments and operator operands is unspecified; prat should define left-to-right.
