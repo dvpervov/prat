@@ -55,6 +55,19 @@ let rec infer sigs env (e : expr) : Tast.expr =
       incr loop_depth;
       let body = Fun.protect ~finally:(fun () -> decr loop_depth) (fun () -> infer sigs env body) in
       mk (Tast.While (c, body)) TUnit
+  | For (i, lo, hi, body) ->
+      if List.mem_assoc i env then error "%s is already defined" i;
+      let (lo : Tast.expr), (hi : Tast.expr) = pair sigs env lo hi in
+      if not (is_int lo.ty && lo.ty = hi.ty) then
+        error "for bounds must be integers of the same type, got %s and %s" (show_ty lo.ty)
+          (show_ty hi.ty);
+      incr loop_depth;
+      let body =
+        Fun.protect
+          ~finally:(fun () -> decr loop_depth)
+          (fun () -> infer sigs ((i, (lo.ty, false)) :: env) body)
+      in
+      mk (Tast.For (i, lo, hi, body)) TUnit
   | Break ->
       if !loop_depth = 0 then error "break outside of a loop";
       mk Tast.Break TNever
@@ -230,6 +243,7 @@ let rec calls (e : Tast.expr) =
   | Do es -> List.concat_map calls es
   | As e | VarDecl (_, e) | Set (_, e) -> calls e
   | While (c, body) -> calls c @ calls body
+  | For (_, lo, hi, body) -> calls lo @ calls hi @ calls body
   | Break | Continue -> []
   | Return e -> calls e
 

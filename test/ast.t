@@ -67,3 +67,8 @@
   $ prat a.prat
   error: bad return: (return 1 2)
   [1]
+
+  $ printf '(defn f () unit (for (i 0) (do)))' > a.prat
+  $ prat a.prat
+  error: bad for: (for (i 0) (do))
+  [1]

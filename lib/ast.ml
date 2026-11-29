@@ -20,6 +20,7 @@ type expr =
   | Break
   | Continue
   | Return of expr option
+  | For of string * expr * expr * expr
 
 type decl =
   | Defn of {
@@ -85,6 +86,9 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "set" :: _) as s -> error "bad set: %s" (show s)
   | List [ Sym "while"; c; body ] -> While (expr_of_sexp c, expr_of_sexp body)
   | List (Sym "while" :: _) as s -> error "bad while: %s" (show s)
+  | List [ Sym "for"; List [ Sym i; lo; hi ]; body ] ->
+      For (i, expr_of_sexp lo, expr_of_sexp hi, expr_of_sexp body)
+  | List (Sym "for" :: _) as s -> error "bad for: %s" (show s)
   | List [ Sym "break" ] -> Break
   | List (Sym "break" :: _) as s -> error "bad break: %s" (show s)
   | List [ Sym "continue" ] -> Continue

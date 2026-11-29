@@ -224,3 +224,30 @@ return:
   $ prat a.prat
   error: in f: 300 does not fit u8
   [1]
+
+for:
+
+  $ printf '(defn f () unit (for (i 0 10) (set i 5)))' > a.prat
+  $ prat a.prat
+  error: in f: cannot set i: it is not a var
+  [1]
+
+  $ printf '(defn f ((n i32) (m i64)) unit (for (i n m) (do)))' > a.prat
+  $ prat a.prat
+  error: in f: for bounds must be integers of the same type, got i32 and i64
+  [1]
+
+  $ printf '(defn f () unit (for (i true false) (do)))' > a.prat
+  $ prat a.prat
+  error: in f: for bounds must be integers of the same type, got bool and bool
+  [1]
+
+  $ printf '(defn f ((i i64)) unit (for (i 0 10) (do)))' > a.prat
+  $ prat a.prat
+  error: in f: i is already defined
+  [1]
+
+  $ printf '(defn f () i64 (do (for (i 0 10) (do)) i))' > a.prat
+  $ prat a.prat
+  error: in f: unknown variable i
+  [1]

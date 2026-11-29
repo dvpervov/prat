@@ -16,6 +16,7 @@ and desc =
   | Break
   | Continue
   | Return of expr
+  | For of string * expr * expr * expr
 
 type decl =
   | Defn of {

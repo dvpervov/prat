@@ -183,3 +183,22 @@ return:
   $ prat ret.prat
   $ ./ret
   [7]
+
+for:
+
+  $ cat > for.prat <<'X'
+  > (defn main () i64
+  >   (do (var a 0)
+  >       (for (i 0 10)
+  >         (do (if (= i 3) (continue) (do))
+  >             (if (= i 8) (break) (do))
+  >             (set a (+ a i))))
+  >       (var b u8 0)
+  >       (for (i 250 255) (set b (+ b 1)))
+  >       (var c 0)
+  >       (for (i 0 5) (for (j (+ i 1) 5) (set c (+ c 1))))
+  >       (+ a (+ (as i64 b) c))))
+  > X
+  $ prat for.prat
+  $ ./for
+  [40]

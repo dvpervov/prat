@@ -73,6 +73,10 @@ let rec c_expr c_fn e =
       Printf.sprintf "(%s ? %s : %s)" (c_expr c_fn c) (c_expr c_fn a) (c_expr c_fn b)
   | While (c, body) ->
       Printf.sprintf "({ while (%s) { %s; } (prat_unit)0; })" (c_expr c_fn c) (c_expr c_fn body)
+  | For (i, lo, hi, body) ->
+      let t = c_ty lo.ty and v = c_var i in
+      Printf.sprintf "({ %s prat_hi = %s; for (%s %s = %s; %s < prat_hi; %s++) { %s; } (prat_unit)0; })"
+        t (c_expr c_fn hi) t v (c_expr c_fn lo) v v (c_expr c_fn body)
   | Break -> "({ break; (prat_unit)0; })"
   | Continue -> "({ continue; (prat_unit)0; })"
   | Return x -> Printf.sprintf "({ return %s; (prat_unit)0; })" (c_expr c_fn x)
