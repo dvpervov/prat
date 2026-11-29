@@ -24,9 +24,11 @@ let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append"; "get"; "put"; "del"; "sub"; "append-rune"; "parse-f64"; "parse-i64"; "error"; "error-msg"; "error-cause" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "std/buf/append"; "std/map/get"; "std/map/put"; "std/map/del"; "sub"; "std/buf/append-rune"; "parse-f64"; "parse-i64"; "error"; "error-msg"; "error-cause" ]
 
 let is_int = function TInt _ -> true | _ -> false
+
+let display f = if String.starts_with ~prefix:"std/" f then String.sub f 4 (String.length f - 4) else f
 let is_num = function TInt _ | TFloat _ -> true | _ -> false
 
 let comparable = function TInt _ | TFloat _ | TBool | TStr | TUnit -> true | _ -> false
@@ -40,7 +42,7 @@ let builtin f ts =
   | [ TBool ] when f = "not" -> Some TBool
   | [ TStr ] when f = "print" || f = "println" -> Some TUnit
   | [ (TStr | TSlice _ | TBuf | TMap _) ] when f = "len" -> Some i64
-  | [ TBuf; TStr ] when f = "append" -> Some TUnit
+  | [ TBuf; TStr ] when f = "std/buf/append" -> Some TUnit
   | [ TSlice t; TInt _ ] when f = "at" -> Some t
   | [ TStr; TInt _ ] when f = "at" -> Some (TInt { signed = false; bits = 8 })
   | [ (TInt _ | TFloat _ | TBool | TStr | TBuf) ] when f = "str" -> Some TStr
@@ -235,22 +237,22 @@ let rec infer sigs env (e : expr) : Tast.expr =
         e
       in
       mk (Tast.MapLit (List.map (fun (k, v) -> (typed kt "key" k, typed vt "value" v)) pairs)) t
-  | Call (("get" | "put" | "del") as f, m :: rest) -> (
+  | Call (("std/map/get" | "std/map/put" | "std/map/del") as f, m :: rest) -> (
       let m = infer sigs env m in
       match (m.ty, f, rest) with
-      | TMap (kt, vt), ("get" | "del"), [ k ] ->
+      | TMap (kt, vt), ("std/map/get" | "std/map/del"), [ k ] ->
           let k = check sigs env k kt in
-          if not (conforms k.ty kt) then error "%s cannot be applied to %s" f (show_tys [ m.ty; k.ty ]);
-          call f [ m; k ] (if f = "get" then TNamed ("option", [ vt ]) else TUnit)
-      | TMap (kt, vt), "put", [ k; v ] ->
+          if not (conforms k.ty kt) then error "%s cannot be applied to %s" (display f) (show_tys [ m.ty; k.ty ]);
+          call f [ m; k ] (if f = "std/map/get" then TNamed ("option", [ vt ]) else TUnit)
+      | TMap (kt, vt), "std/map/put", [ k; v ] ->
           let k = check sigs env k kt in
           let v = check sigs env v vt in
           if not (conforms k.ty kt && conforms v.ty vt) then
-            error "put cannot be applied to %s" (show_tys [ m.ty; k.ty; v.ty ]);
+            error "map/put cannot be applied to %s" (show_tys [ m.ty; k.ty; v.ty ]);
           call f [ m; k; v ] TUnit
       | _ ->
           let rest = List.map (infer sigs env) rest in
-          error "%s cannot be applied to %s" f (show_tys (m.ty :: List.map (fun (a : Tast.expr) -> a.ty) rest)))
+          error "%s cannot be applied to %s" (display f) (show_tys (m.ty :: List.map (fun (a : Tast.expr) -> a.ty) rest)))
   | Make (t, _) -> error "cannot make %s" (show_ty t)
   | Call ("sub", [ s; lo; hi ]) ->
       let s = infer sigs env s in
@@ -259,13 +261,13 @@ let rec infer sigs env (e : expr) : Tast.expr =
       if not (s.ty = TStr && conforms lo.ty i64 && conforms hi.ty i64) then
         error "sub cannot be applied to %s" (show_tys [ s.ty; lo.ty; hi.ty ]);
       call "sub" [ s; lo; hi ] TStr
-  | Call ("append-rune", [ b; c ]) ->
+  | Call ("std/buf/append-rune", [ b; c ]) ->
       let rune = TInt { signed = true; bits = 32 } in
       let b = infer sigs env b in
       let c = check sigs env c rune in
       if not (b.ty = TBuf && conforms c.ty rune) then
-        error "append-rune cannot be applied to %s" (show_tys [ b.ty; c.ty ]);
-      call "append-rune" [ b; c ] TUnit
+        error "buf/append-rune cannot be applied to %s" (show_tys [ b.ty; c.ty ]);
+      call "std/buf/append-rune" [ b; c ] TUnit
   | Call ("at", [ xs; i ]) ->
       let xs = infer sigs env xs in
       let i = check sigs env i i64 in
@@ -606,7 +608,7 @@ and call f args ty = mk (Tast.Call (f, args)) ty
 and builtin_ty f ts =
   match builtin f ts with
   | Some t -> t
-  | None -> error "%s cannot be applied to %s" f (show_tys ts)
+  | None -> error "%s cannot be applied to %s" (display f) (show_tys ts)
 
 let decl_name = function
   | Defn { name; _ } | Extern { name; _ } | Struct { name; _ } | Enum { name; _ } -> name
@@ -648,10 +650,10 @@ let rec fresh_names (e : Tast.expr) =
 let rec uses fresh (e : Tast.expr) =
   let here =
     match e.desc with
-    | Call (("append" | "append-rune"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
-    | Call (("put" | "del"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
-    | Call (("put" | "del"), _) -> [ `Write "writing to a map" ]
-    | Call (("append" | "append-rune"), _) -> [ `Write "appending to a buf" ]
+    | Call (("std/buf/append" | "std/buf/append-rune"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
+    | Call (("std/map/put" | "std/map/del"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
+    | Call (("std/map/put" | "std/map/del"), _) -> [ `Write "writing to a map" ]
+    | Call (("std/buf/append" | "std/buf/append-rune"), _) -> [ `Write "appending to a buf" ]
     | Call (f, _) -> [ `Call f ]
     | SetAt ({ desc = Var x; _ }, _, _) when List.mem x fresh -> []
     | SetAt _ -> [ `Write "writing to a slice element" ]

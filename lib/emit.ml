@@ -118,7 +118,7 @@ let c_map_new kt vt =
   Printf.sprintf "prat_rt_map_new(%d, sizeof(%s), sizeof(%s))" (if kt = TStr then 1 else 0) (c_ty kt) (c_ty vt)
 
 let needs_temps f args =
-  not (List.mem f [ "and"; "or"; "get"; "put"; "del"; "sub" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
+  not (List.mem f [ "and"; "or"; "std/map/get"; "std/map/put"; "std/map/del"; "sub" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
 
 let rec c_expr c_fn e =
   match e.desc with
@@ -257,17 +257,17 @@ let rec c_expr c_fn e =
         "({ %s prat_n; %s prat_o; if (%s(%s, &prat_n)) { prat_o.tag = %d; prat_o.u.%s.%s = prat_n; } else { prat_o.tag = %d; } prat_o; })"
         ct (c_ty e.ty) fn (c_expr c_fn s) (tag_of "option" "some") (c_variant "some") (c_field "value")
         (tag_of "option" "none")
-  | Call ("get", [ m; k ]) ->
+  | Call ("std/map/get", [ m; k ]) ->
       let vt = match m.ty with TMap (_, vt) -> vt | _ -> assert false in
       Printf.sprintf
         "({ prat_map prat_mp = %s; %s prat_k = %s; %s *prat_p = prat_rt_map_find(prat_mp, &prat_k); %s prat_o; if (prat_p) { prat_o.tag = %d; prat_o.u.%s.%s = *prat_p; } else { prat_o.tag = %d; } prat_o; })"
         (c_expr c_fn m) (c_ty k.ty) (c_expr c_fn k) (c_ty vt) (c_ty e.ty) (tag_of "option" "some")
         (c_variant "some") (c_field "value") (tag_of "option" "none")
-  | Call ("put", [ m; k; v ]) ->
+  | Call ("std/map/put", [ m; k; v ]) ->
       Printf.sprintf
         "({ prat_map prat_mp = %s; %s prat_k = %s; %s prat_val = %s; prat_rt_map_put(prat_mp, &prat_k, &prat_val); (prat_unit)0; })"
         (c_expr c_fn m) (c_ty k.ty) (c_expr c_fn k) (c_ty v.ty) (c_expr c_fn v)
-  | Call ("del", [ m; k ]) ->
+  | Call ("std/map/del", [ m; k ]) ->
       Printf.sprintf "({ prat_map prat_mp = %s; %s prat_k = %s; prat_rt_map_del(prat_mp, &prat_k); (prat_unit)0; })"
         (c_expr c_fn m) (c_ty k.ty) (c_expr c_fn k)
   | ForEach (x, xs, body) when xs.ty = TStr ->
@@ -278,7 +278,7 @@ let rec c_expr c_fn e =
       Printf.sprintf
         "({ prat_str prat_s = %s; int64_t prat_lo = %s; int64_t prat_hi = %s; if (prat_lo < 0 || prat_hi < prat_lo || prat_hi > prat_s.len) prat_rt_bad_sub(prat_lo, prat_hi, prat_s.len); (prat_str){prat_s.ptr + prat_lo, prat_hi - prat_lo}; })"
         (c_expr c_fn s) (c_expr c_fn lo) (c_expr c_fn hi)
-  | Call ("append-rune", [ b; c ]) ->
+  | Call ("std/buf/append-rune", [ b; c ]) ->
       Printf.sprintf "prat_rt_buf_append_rune(%s, %s)" (c_expr c_fn b) (c_expr c_fn c)
   | ForEach (x, xs, body) ->
       Printf.sprintf
@@ -351,7 +351,7 @@ let rec c_expr c_fn e =
   | Call ("len", [ a ]) when a.ty = TBuf || (match a.ty with TMap _ -> true | _ -> false) ->
       Printf.sprintf "(%s)->len" (c_expr c_fn a)
   | Call ("len", [ a ]) -> Printf.sprintf "(%s).len" (c_expr c_fn a)
-  | Call ("append", [ b; s ]) ->
+  | Call ("std/buf/append", [ b; s ]) ->
       Printf.sprintf "prat_rt_buf_append(%s, %s)" (c_expr c_fn b) (c_expr c_fn s)
   | Call ("=", [ a; b ]) when a.ty = TStr ->
       Printf.sprintf "prat_rt_str_eq(%s, %s)" (c_expr c_fn a) (c_expr c_fn b)

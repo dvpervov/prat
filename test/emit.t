@@ -301,6 +301,7 @@ str and concat:
 buf:
 
   $ cat > buf.prat <<'X'
+  > (import "std/buf" (append))
   > (defn render ((xs (slice i64))) str
   >   (let ((b (make buf)))
   >     (do (for (x xs) (do (append b (str x)) (append b " ")))
@@ -325,6 +326,7 @@ buf:
 Arguments and operands are evaluated left to right:
 
   $ cat > order.prat <<'X'
+  > (import "std/buf" (append))
   > (defn say ((s str) (v i64)) i64 ! {io} (do (print s) v))
   > (defn minus ((a i64) (b i64)) i64 (- a b))
   > (defn main () i64

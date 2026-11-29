@@ -5,9 +5,9 @@ Errors:
   error: in f: cannot write to a str: strings are immutable
   [1]
 
-  $ printf '(defn f ((b buf)) unit ! {mut} (append-rune b "x"))' > a.prat
+  $ printf '(import "std/buf" (append append-rune)) (defn f ((b buf)) unit ! {mut} (append-rune b "x"))' > a.prat
   $ prat a.prat
-  error: in f: append-rune cannot be applied to (buf str)
+  error: in f: buf/append-rune cannot be applied to (buf str)
   [1]
 
   $ printf '(defn f ((s str)) str (sub s true 2))' > a.prat
@@ -15,7 +15,7 @@ Errors:
   error: in f: sub cannot be applied to (str bool i64)
   [1]
 
-  $ printf '(defn f ((b buf)) unit ! {mut} (append-rune b 2147483648))' > a.prat
+  $ printf '(import "std/buf" (append append-rune)) (defn f ((b buf)) unit ! {mut} (append-rune b 2147483648))' > a.prat
   $ prat a.prat
   error: in f: 2147483648 does not fit i32
   [1]
@@ -23,6 +23,7 @@ Errors:
 Bytes, substrings and code points:
 
   $ cat > utf8.prat <<'X'
+  > (import "std/buf" (append-rune))
   > (defn count-runes ((s str)) i64
   >   (do (var n 0) (for (c s) (set n (+ n 1))) n))
   > (defn main () i64

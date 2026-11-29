@@ -51,16 +51,6 @@ let compile ?(abstract = []) decls ~c_path ~exe =
   let status = Sys.command (Filename.quote_command "cc" [ "-O2"; c_path; "-o"; exe; "-lgc"; "-lm" ]) in
   if status <> 0 then exit status
 
-let single path =
-  let imports, forms = split_imports path (Sexp.parse_all (read path)) in
-  let _, forms = split_exports path forms in
-  List.iter
-    (fun i ->
-      if String.starts_with ~prefix:"std/" i.pkg then error "no such package %s" i.pkg
-      else error "%s imports %s: a single file may only import std; use prat build" path i.pkg)
-    imports;
-  let base = Filename.remove_extension path in
-  compile (prelude () @ Ast.of_sexp forms) ~c_path:(base ^ ".c") ~exe:base
 
 type file = { path : string; imports : import list; exports : (string * bool) list; decls : Ast.decl list }
 
@@ -86,7 +76,8 @@ let validate_import (project : Project.t) entry importer p =
     || String.starts_with ~prefix:"/" p
   then error "%s: bad import path %s" importer p;
   let first = List.hd segments in
-  if first = "std" || List.exists (fun (d : Project.dep) -> d.name = first) project.deps then
+  if first = "std" then (if not (List.mem_assoc p Std.packages) then error "%s: no such package %s" importer p)
+  else if List.exists (fun (d : Project.dep) -> d.name = first) project.deps then
     error "%s: no such package %s" importer p;
   if p = entry then error "%s: cannot import the main package %s" importer p
 
@@ -169,7 +160,10 @@ let load_all root project entry =
     if not (Hashtbl.mem loaded rel) then (
       let pkg = load_package root project entry rel in
       Hashtbl.add loaded rel pkg;
-      List.iter (fun f -> List.iter (fun i -> visit (rel :: stack) i.pkg) f.imports) pkg.files;
+      List.iter
+        (fun f ->
+          List.iter (fun i -> if not (List.mem_assoc i.pkg Std.packages) then visit (rel :: stack) i.pkg) f.imports)
+        pkg.files;
       order := rel :: !order)
   in
   visit [] entry;
@@ -177,29 +171,30 @@ let load_all root project entry =
 
 let resolve entry packages =
   let prefix rel = if rel = entry then "" else rel ^ "/" in
+  let lookup pkg =
+    match List.assoc_opt pkg Std.packages with
+    | Some names -> (pkg ^ "/", names, names)
+    | None ->
+        let p = List.assoc pkg packages in
+        (prefix pkg, p.exported, p.names)
+  in
   List.concat_map
     (fun (rel, pkg) ->
       List.concat_map
         (fun f ->
           try
-            let imports =
-              List.map
-                (fun i ->
-                  let p = List.assoc i.pkg packages in
-                  (qualifier i, (prefix i.pkg, p.exported, p.names)))
-                f.imports
-            in
+            let imports = List.map (fun i -> (qualifier i, lookup i.pkg)) f.imports in
             let selected =
               List.concat_map
                 (fun (i : import) ->
-                  let p = List.assoc i.pkg packages in
+                  let pre, exported, names = lookup i.pkg in
                   List.map
                     (fun n ->
-                      if not (List.mem n p.names) then error "%s has no definition %s" (qualifier i) n;
-                      if not (List.mem n p.exported) then error "%s does not export %s" (qualifier i) n;
+                      if not (List.mem n names) then error "%s has no definition %s" (qualifier i) n;
+                      if not (List.mem n exported) then error "%s does not export %s" (qualifier i) n;
                       if List.mem n pkg.names then
                         error "%s is imported from %s but also defined in this package" n (qualifier i);
-                      (n, prefix i.pkg))
+                      (n, pre))
                     i.names)
                 f.imports
             in
@@ -208,6 +203,23 @@ let resolve entry packages =
           with Resolve.Error msg | Error msg -> error "%s: %s" f.path msg)
         pkg.files)
     packages
+
+let single path =
+  let imports, forms = split_imports path (Sexp.parse_all (read path)) in
+  let _, forms = split_exports path forms in
+  List.iter
+    (fun i ->
+      if not (String.starts_with ~prefix:"std/" i.pkg) then
+        error "%s imports %s: a single file may only import std; use prat build" path i.pkg;
+      if not (List.mem_assoc i.pkg Std.packages) then error "no such package %s" i.pkg)
+    imports;
+  check_distinct path "named" (List.map qualifier imports);
+  check_distinct path "bring in" (List.concat_map (fun (i : import) -> i.names) imports);
+  let decls = Ast.of_sexp forms in
+  let names = List.filter (( <> ) "") (List.map Check.decl_name decls) in
+  let pkg = { files = [ { path; imports; exports = []; decls } ]; names; exported = names; abstract = [] } in
+  let base = Filename.remove_extension path in
+  compile (prelude () @ resolve "" [ ("", pkg) ]) ~c_path:(base ^ ".c") ~exe:base
 
 let target root project (name, main) =
   if not (Sys.file_exists (Filename.concat root main)) then error "target %s: no such file %s" name main;

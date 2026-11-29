@@ -364,9 +364,9 @@ buf:
   error: in f: make buf takes no length
   [1]
 
-  $ printf '(defn f ((s str)) unit (append s "x"))' > a.prat
+  $ printf '(import "std/buf" (append append-rune)) (defn f ((s str)) unit (append s "x"))' > a.prat
   $ prat a.prat
-  error: in f: append cannot be applied to (str str)
+  error: in f: buf/append cannot be applied to (str str)
   [1]
 
   $ printf '(defn f ((a buf) (b buf)) bool (= a b))' > a.prat

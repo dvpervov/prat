@@ -1,3 +1,6 @@
+(import "std/map" (put))
+(import "std/buf" (append append-rune))
+
 (export (value ..) (parse-error ..) parse render)
 
 (defenum value

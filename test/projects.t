@@ -295,3 +295,34 @@ Export errors:
   $ prat build
   error: lib/acc: exported wrap mentions unexported type hidden
   [1]
+
+  $ cd ..
+
+std packages work in single files and projects, qualified or selected:
+
+  $ cat > stdq.prat <<'X'
+  > (import "std/map")
+  > (import "std/buf" :as b (append))
+  > (defn get ((x i64)) i64 x)
+  > (defn main () i64
+  >   (let ((m (make (map str i64)))
+  >         (out (make buf)))
+  >     (map/put m "a" 1)
+  >     (append out "x")
+  >     (b/append-rune out 33)
+  >     (println (str out))
+  >     (+ (get 41) (match (map/get m "a") ((some v) v) ((none) 0)))))
+  > X
+  $ prat stdq.prat && ./stdq
+  x!
+  [42]
+
+  $ printf '(import "std/vec") (defn main () i64 0)' > nostd.prat
+  $ prat nostd.prat
+  error: no such package std/vec
+  [1]
+
+  $ printf '(defn main () i64 (let ((m (make (map str i64)))) (get m "a") 0))' > noimp.prat
+  $ prat noimp.prat
+  error: in main: unknown function get
+  [1]

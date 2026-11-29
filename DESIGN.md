@@ -71,7 +71,7 @@ Expression-based. Illustrative syntax:
 (do e1 ... en)
 (return e)  (return)
 (new T e)  (make (slice T) n)  (make buf)  (make (map K V))  (slice T e ...)  (map K V (k v) ...)
-(get m k)  (put m k v)  (del m k)  (for (k v m) body)
+(map/get m k)  (map/put m k v)  (map/del m k)  (for (k v m) body)    ; from std/map
 (. s field)  (at xs i)  (set (at xs i) v)  (set (. s field) v)
 (defstruct point (x i64) (y i64))
 (point 1 2)  (point :y 2 :x 1)
@@ -106,9 +106,10 @@ Expression-based. Illustrative syntax:
 - `len` works on strings, slices and `buf`. `=` and `!=` work on integers, `bool`, `unit` and `str` only.
 - `(str x)` converts integers, `bool` (`true`/`false`) and `buf` to a new string.
 - `(concat s ...)` joins strings with a single allocation.
-- `(append b s)` appends a string to a `buf`.
-- Strings, Go-style: `(at s i)` is a byte (`u8`), `(sub s lo hi)` a substring by byte offsets (shares bytes, bounds-checked). `(for (c s) ...)` iterates code points (`i32`), decoding UTF-8; invalid bytes yield U+FFFD. `(append-rune b c)` appends a code point as UTF-8.
-- `(get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for (k v m) ...)` is told apart from a range `for` by the type of `m`. Changing a map while iterating over it is unspecified.
+- `(buf/append b s)` appends a string to a `buf` (from `std/buf`).
+- Global built-ins are kept to the universal ones (`len`, `at`, `str`, `print`, `println`, `concat`, ...). Type-specific operations live in built-in `std` packages (`std/map`, `std/buf`), so they don't take names from users.
+- Strings, Go-style: `(at s i)` is a byte (`u8`), `(sub s lo hi)` a substring by byte offsets (shares bytes, bounds-checked). `(for (c s) ...)` iterates code points (`i32`), decoding UTF-8; invalid bytes yield U+FFFD. `(buf/append-rune b c)` appends a code point as UTF-8.
+- `(map/get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for (k v m) ...)` is told apart from a range `for` by the type of `m`. Changing a map while iterating over it is unspecified.
 - `(return)` is allowed only in functions returning `unit`.
 - Operators are calls to built-ins, all binary except `not`: `+ - * / %`, `< <= > >=`, `= !=`, `and or not`.
 - String built-ins: `print`, `println`, `len`. `=` on strings compares bytes.
@@ -130,7 +131,7 @@ Expression-based. Illustrative syntax:
 
 ## Modules, projects and dependencies
 
-Implemented: single-file rule, `project.prat` with targets and defaults, packages, root-relative qualified imports, cycle detection, `prat build [target]` into `build/<target>`, aliases and selected imports, exports and abstract types. Not yet: hiding, `vendor/`, `std`.
+Implemented: single-file rule (single files may import built-in `std` packages), `project.prat` with targets and defaults, packages, root-relative qualified imports, cycle detection, `prat build [target]` into `build/<target>`, aliases and selected imports, exports and abstract types. Not yet: hiding, `vendor/`, `std`.
 
 ### Single files and projects
 
@@ -204,7 +205,8 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 
 - Types: integers, `f32`, `f64`, `bool`, `unit`, `str`, `buf`, slices, maps, structs, enums, `never` (internal).
 - Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `cond`, `when`, `unless`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
-- String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`, `at`, `sub`, `append-rune`.
+- String built-ins: `print`, `println`, `len`, `str`, `concat`, `at`, `sub`; `std/buf`: `append`, `append-rune`.
+- Built-in std packages (`lib/std.ml`): `std/map` (`get`, `put`, `del`), `std/buf` (`append`, `append-rune`).
 - Effect checking as described above.
 - Prelude (embedded in the compiler, `lib/prelude.ml`): `option`, `result`.
 - Projects and packages (see above): `lib/project.ml`, `lib/resolve.ml`, `lib/build.ml`.

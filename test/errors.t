@@ -35,6 +35,7 @@ Type errors:
 Running:
 
   $ cat > q.prat <<'X'
+  > (import "std/map" (get))
   > (defn parse-pos ((s str)) (result i64 str)
   >   (match (parse-i64 s)
   >     ((some n) (if (> n 0) (result.ok n) (result.err (concat "not positive: " s))))
@@ -124,6 +125,7 @@ deferror declarations:
 Errors as values, end to end:
 
   $ cat > errs.prat <<'X'
+  > (import "std/map" (get))
   > (defenum config-error (missing (key str)) (bad-value (key str) (got str)))
   > (defn render-config-error ((e config-error)) str
   >   (match e

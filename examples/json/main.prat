@@ -1,4 +1,5 @@
 (import "json")
+(import "std/map" (get))
 
 (defn field ((v json/value) (k str)) json/value
   (match v
