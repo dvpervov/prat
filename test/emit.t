@@ -108,3 +108,20 @@ Strings:
   $ prat streq.prat
   $ ./streq
   [1]
+
+var and set:
+
+  $ cat > var.prat <<'X'
+  > (defn nothing () unit (do (var z 1)))
+  > (defn main () i64
+  >   (do (var x 1)
+  >       (var y u8 250)
+  >       (set x (+ x 41))
+  >       (set y (+ y 10))
+  >       (nothing)
+  >       (if (= x 42) (set x (+ x (as i64 y))) (do))
+  >       x))
+  > X
+  $ prat var.prat
+  $ ./var
+  [46]

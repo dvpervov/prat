@@ -49,8 +49,17 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | Str s -> mk (Tast.Str s) TStr
   | Var x -> (
       match List.assoc_opt x env with
-      | Some t -> mk (Tast.Var x) t
+      | Some (t, _) -> mk (Tast.Var x) t
       | None -> error "unknown variable %s" x)
+  | VarDecl _ -> error "var must appear directly inside do"
+  | Set (x, e) -> (
+      match List.assoc_opt x env with
+      | None -> error "unknown variable %s" x
+      | Some (_, false) -> error "cannot set %s: it is not a var" x
+      | Some (t, true) ->
+          let e = check sigs env e t in
+          if e.ty <> t then error "%s has type %s, but is set to %s" x (show_ty t) (show_ty e.ty);
+          mk (Tast.Set (x, e)) TUnit)
   | If (c, a, b) ->
       let a, b = pair sigs env a b in
       if_ sigs env c a b
@@ -58,9 +67,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
       let env, bindings = bind_all sigs env bindings in
       let body = infer sigs env body in
       mk (Tast.Let (bindings, body)) body.ty
-  | Do es ->
-      let es = List.map (infer sigs env) es in
-      do_ es
+  | Do es -> do_block sigs env es None
   | As (t, e) ->
       let e = infer sigs env e in
       if not (is_int e.ty && is_int t) then
@@ -97,12 +104,7 @@ and check sigs env (e : expr) (expected : ty) : Tast.expr =
       let env, bindings = bind_all sigs env bindings in
       let body = check sigs env body expected in
       mk (Tast.Let (bindings, body)) body.ty
-  | Do es -> (
-      match List.rev es with
-      | [] -> do_ []
-      | last :: init ->
-          let init = List.map (infer sigs env) (List.rev init) in
-          do_ (init @ [ check sigs env last expected ]))
+  | Do es -> do_block sigs env es (Some expected)
   | _ -> infer sigs env e
 
 and if_ sigs env c (a : Tast.expr) (b : Tast.expr) =
@@ -111,23 +113,36 @@ and if_ sigs env c (a : Tast.expr) (b : Tast.expr) =
   if a.ty <> b.ty then error "if branches have types %s and %s" (show_ty a.ty) (show_ty b.ty);
   mk (Tast.If (c, a, b)) a.ty
 
+and binding sigs env x ann e : Tast.expr =
+  if List.mem_assoc x env then error "%s is already defined" x;
+  match ann with
+  | None -> infer sigs env e
+  | Some a ->
+      let e = check sigs env e a in
+      if a <> e.ty then error "%s is declared %s, but has type %s" x (show_ty a) (show_ty e.ty);
+      e
+
 and bind_all sigs env bindings =
   let bind (env, acc) (x, ann, e) =
-    if List.mem_assoc x env then error "%s is already defined" x;
-    let e =
-      match ann with
-      | None -> infer sigs env e
-      | Some a ->
-          let e = check sigs env e a in
-          if a <> e.ty then error "%s is declared %s, but has type %s" x (show_ty a) (show_ty e.ty);
-          e
-    in
-    ((x, e.ty) :: env, (x, e) :: acc)
+    let e = binding sigs env x ann e in
+    ((x, (e.ty, false)) :: env, (x, e) :: acc)
   in
   let env, bindings = List.fold_left bind (env, []) bindings in
   (env, List.rev bindings)
 
-and do_ (es : Tast.expr list) =
+and do_block sigs env es expected =
+  let rec go env acc = function
+    | [] -> List.rev acc
+    | VarDecl (x, ann, e) :: rest ->
+        let e = binding sigs env x ann e in
+        go ((x, (e.ty, true)) :: env) (mk (Tast.VarDecl (x, e)) TUnit :: acc) rest
+    | [ last ] -> (
+        match expected with
+        | Some t -> go env (check sigs env last t :: acc) []
+        | None -> go env (infer sigs env last :: acc) [])
+    | e :: rest -> go env (infer sigs env e :: acc) rest
+  in
+  let es = go env [] es in
   let ty = match List.rev es with [] -> TUnit | last :: _ -> last.ty in
   mk (Tast.Do es) ty
 
@@ -185,7 +200,7 @@ let rec calls (e : Tast.expr) =
   | If (c, a, b) -> calls c @ calls a @ calls b
   | Let (bindings, body) -> List.concat_map (fun (_, e) -> calls e) bindings @ calls body
   | Do es -> List.concat_map calls es
-  | As e -> calls e
+  | As e | VarDecl (_, e) | Set (_, e) -> calls e
 
 let check_effects decls warn name effects body =
   let declared = atoms effects in
@@ -217,7 +232,7 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
   | Defn { name; params; ret; effects; body } ->
       check_unique ("parameter in " ^ name ^ ":") (List.map fst params);
       let body =
-        try check sigs params body ret
+        try check sigs (List.map (fun (x, t) -> (x, (t, false))) params) body ret
         with Error msg -> error "in %s: %s" name msg
       in
       if body.ty <> ret then

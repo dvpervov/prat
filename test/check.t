@@ -148,3 +148,40 @@ Strings:
   $ prat a.prat
   error: cannot redefine built-in len
   [1]
+
+var and set:
+
+  $ printf '(defn f () unit (let ((x 1)) (set x 2)))' > a.prat
+  $ prat a.prat
+  error: in f: cannot set x: it is not a var
+  [1]
+
+  $ printf '(defn f ((x i64)) unit (set x 2))' > a.prat
+  $ prat a.prat
+  error: in f: cannot set x: it is not a var
+  [1]
+
+  $ printf '(defn f () unit (var x 1))' > a.prat
+  $ prat a.prat
+  error: in f: var must appear directly inside do
+  [1]
+
+  $ printf '(defn f ((x i64)) i64 (do (var x 1) x))' > a.prat
+  $ prat a.prat
+  error: in f: x is already defined
+  [1]
+
+  $ printf '(defn f () unit (do (var x 1) (set x true)))' > a.prat
+  $ prat a.prat
+  error: in f: x has type i64, but is set to bool
+  [1]
+
+  $ printf '(defn f () unit (do (var x u8 1) (set x 300)))' > a.prat
+  $ prat a.prat
+  error: in f: 300 does not fit u8
+  [1]
+
+  $ printf '(defn f () i64 (do (do (var x 1)) x))' > a.prat
+  $ prat a.prat
+  error: in f: unknown variable x
+  [1]

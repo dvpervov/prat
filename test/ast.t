@@ -42,3 +42,13 @@
   $ prat a.prat
   error: unknown type: u128
   [1]
+
+  $ printf '(defn f () unit (do (var x)))' > a.prat
+  $ prat a.prat
+  error: bad var: (var x)
+  [1]
+
+  $ printf '(defn f () unit (set x))' > a.prat
+  $ prat a.prat
+  error: bad set: (set x)
+  [1]

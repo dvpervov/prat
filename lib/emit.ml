@@ -52,6 +52,11 @@ let plain =
   [ ("/", "/"); ("%", "%"); ("<", "<"); ("<=", "<="); (">", ">"); (">=", ">=");
     ("=", "=="); ("!=", "!="); ("and", "&&"); ("or", "||") ]
 
+let ends_with_decl e =
+  match e.desc with
+  | Do es -> ( match List.rev es with { desc = VarDecl _; _ } :: _ -> true | _ -> false)
+  | _ -> false
+
 let rec c_expr c_fn e =
   match e.desc with
   | Int n -> c_int n e.ty
@@ -65,7 +70,11 @@ let rec c_expr c_fn e =
       let decl (x, e) = Printf.sprintf "%s %s = %s; " (c_ty e.ty) (c_var x) (c_expr c_fn e) in
       Printf.sprintf "({ %s%s; })" (String.concat "" (List.map decl bindings)) (c_expr c_fn body)
   | Do [] -> "((prat_unit)0)"
-  | Do es -> Printf.sprintf "({ %s; })" (String.concat "; " (List.map (c_expr c_fn) es))
+  | Do es ->
+      let es = List.map (c_expr c_fn) es @ if ends_with_decl e then [ "((prat_unit)0)" ] else [] in
+      Printf.sprintf "({ %s; })" (String.concat "; " es)
+  | VarDecl (x, init) -> Printf.sprintf "%s %s = %s" (c_ty init.ty) (c_var x) (c_expr c_fn init)
+  | Set (x, v) -> Printf.sprintf "(%s = %s, (prat_unit)0)" (c_var x) (c_expr c_fn v)
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
   | Call ("print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
   | Call ("println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)

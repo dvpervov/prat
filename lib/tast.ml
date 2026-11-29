@@ -10,6 +10,8 @@ and desc =
   | Let of (string * expr) list * expr
   | Do of expr list
   | As of expr
+  | VarDecl of string * expr
+  | Set of string * expr
 
 type decl =
   | Defn of {

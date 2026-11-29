@@ -14,6 +14,8 @@ type expr =
   | Let of (string * ty option * expr) list * expr
   | Do of expr list
   | As of ty * expr
+  | VarDecl of string * ty option * expr
+  | Set of string * expr
 
 type decl =
   | Defn of {
@@ -72,6 +74,11 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "let" :: _) as s -> error "bad let: %s" (show s)
   | List (Sym "do" :: es) -> Do (List.map expr_of_sexp es)
   | List [ Sym "as"; t; e ] -> As (ty_of_sexp t, expr_of_sexp e)
+  | List [ Sym "var"; Sym x; e ] -> VarDecl (x, None, expr_of_sexp e)
+  | List [ Sym "var"; Sym x; t; e ] -> VarDecl (x, Some (ty_of_sexp t), expr_of_sexp e)
+  | List (Sym "var" :: _) as s -> error "bad var: %s" (show s)
+  | List [ Sym "set"; Sym x; e ] -> Set (x, expr_of_sexp e)
+  | List (Sym "set" :: _) as s -> error "bad set: %s" (show s)
   | List (Sym "as" :: _) as s -> error "bad as: %s" (show s)
   | List (Sym f :: args) -> Call (f, List.map expr_of_sexp args)
   | s -> error "bad expression: %s" (show s)
