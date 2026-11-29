@@ -321,3 +321,27 @@ buf:
   1 22 333 
   shared
   [6]
+
+Arguments and operands are evaluated left to right:
+
+  $ cat > order.prat <<'X'
+  > (defn say ((s str) (v i64)) i64 ! {io} (do (print s) v))
+  > (defn sub ((a i64) (b i64)) i64 (- a b))
+  > (defn main () i64
+  >   (let ((b (make buf)))
+  >     (do (println (str (- (say "a" 10) (say "b" 3))))
+  >         (println (str (sub (say "c" 5) (say "d" 1))))
+  >         (for (i (say "l" 0) (say "h" 2)) (do))
+  >         (println "")
+  >         (append (do (print "x") b) (do (print "y") "z"))
+  >         (println (str b))
+  >         (println (if (or (= (say "p" 1) 1) (= (say "q" 1) 1)) "!" "?"))
+  >         0)))
+  > X
+  $ prat order.prat
+  $ ./order
+  ab7
+  cd4
+  lh
+  xyz
+  p!

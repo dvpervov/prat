@@ -21,6 +21,7 @@ and desc =
   | ForEach of string * expr * expr
   | SliceLit of expr list
   | Make of expr option
+  | Temp of int
 
 type decl =
   | Defn of {
@@ -39,7 +40,7 @@ type decl =
 
 let children e =
   match e.desc with
-  | Int _ | Bool _ | Str _ | Var _ | Break | Continue -> []
+  | Int _ | Bool _ | Str _ | Var _ | Temp _ | Break | Continue -> []
   | As x | VarDecl (_, x) | Set (_, x) | Return x | Make (Some x) -> [ x ]
   | Make None -> []
   | If (a, b, c) | SetAt (a, b, c) -> [ a; b; c ]

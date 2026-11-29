@@ -75,6 +75,7 @@ Expression-based. Illustrative syntax:
 - `let` is sequential; types are inferred, annotations optional.
 - No shadowing: rebinding a name in scope is an error.
 - `do` discards the values of all but the last expression (Go-style).
+- Evaluation order is left to right: call arguments, operator operands, `for` bounds. `and`/`or` short-circuit.
 - `var` appears directly inside `do`; it is visible in the rest of that `do`. Annotation optional.
 - `set` works on `var`s only (not parameters or `let` bindings) and has type `unit`.
 - `while` and `for` have type `unit`; bodies are single expressions.
@@ -126,4 +127,3 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Dependencies (Go-style).
 - Concrete syntax details (`match`, struct and sum type declarations).
 - Zero `buf` values (e.g. inside `(make (slice buf) n)`) are null references.
-- C evaluation order of call arguments and operator operands is unspecified; prat should define left-to-right.

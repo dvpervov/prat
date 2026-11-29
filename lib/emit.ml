@@ -69,8 +69,28 @@ let ends_with_decl e =
   | Do es -> ( match List.rev es with { desc = VarDecl _; _ } :: _ -> true | _ -> false)
   | _ -> false
 
+let temp_counter = ref 0
+
+let simple e = match e.desc with Int _ | Bool _ | Str _ | Var _ | Temp _ -> true | _ -> false
+
+let needs_temps f args =
+  f <> "and" && f <> "or" && List.length (List.filter (fun a -> not (simple a)) args) >= 2
+
 let rec c_expr c_fn e =
   match e.desc with
+  | Call (f, args) when needs_temps f args ->
+      let decls = Buffer.create 64 in
+      let arg a =
+        if simple a then a
+        else (
+          incr temp_counter;
+          let n = !temp_counter in
+          Printf.bprintf decls "%s prat_t%d = %s; " (c_ty a.ty) n (c_expr c_fn a);
+          { a with desc = Temp n })
+      in
+      let args = List.map arg args in
+      Printf.sprintf "({ %s%s; })" (Buffer.contents decls) (c_expr c_fn { e with desc = Call (f, args) })
+  | Temp n -> Printf.sprintf "prat_t%d" n
   | Int n -> c_int n e.ty
   | As x -> Printf.sprintf "((%s)%s)" (c_ty e.ty) (c_expr c_fn x)
   | Bool b -> if b then "true" else "false"
@@ -86,8 +106,9 @@ let rec c_expr c_fn e =
       Printf.sprintf "({ while (%s) { %s; } (prat_unit)0; })" (c_expr c_fn c) (c_expr c_fn body)
   | For (i, lo, hi, body) ->
       let t = c_ty lo.ty and v = c_var i in
-      Printf.sprintf "({ %s prat_hi = %s; for (%s %s = %s; %s < prat_hi; %s++) { %s; } (prat_unit)0; })"
-        t (c_expr c_fn hi) t v (c_expr c_fn lo) v v (c_expr c_fn body)
+      Printf.sprintf
+        "({ %s prat_lo = %s; %s prat_hi = %s; for (%s %s = prat_lo; %s < prat_hi; %s++) { %s; } (prat_unit)0; })"
+        t (c_expr c_fn lo) t (c_expr c_fn hi) t v v v (c_expr c_fn body)
   | ForEach (x, xs, body) ->
       Printf.sprintf
         "({ %s prat_s = %s; for (int64_t prat_k = 0; prat_k < prat_s.len; prat_k++) { %s %s = prat_s.ptr[prat_k]; %s; } (prat_unit)0; })"
