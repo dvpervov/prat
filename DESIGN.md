@@ -26,7 +26,8 @@ Separate **decisions** from **implementation**.
 - Separate meta/static forms with explicit quote/splice.
 - Syntax: plain s-expressions (no indentation sensitivity). Comments: `--` to end of line.
 - Target: C, compiled with `cc -O2`. Generated C uses GNU statement expressions.
-- Memory: Boehm GC for now.
+- Memory: Boehm GC (`GC_malloc`, linked with `-lgc`).
+- Runtime errors (out-of-range index, negative `make` length) print a message and exit with code 2, like Go panics.
 - C calls: anyone may declare `extern` functions.
 - Single-threaded.
 - Static language is designed first.
@@ -38,6 +39,7 @@ Separate **decisions** from **implementation**.
 - Scalars: `i8`–`i64`, `u8`–`u64`, `f32`, `f64`, `bool`, `unit`
 - `(ptr T)`, structs, sum types (tagged unions)
 - Fixed arrays `(array T N)`, slices `(slice T)`
+- Slices are `{ptr, len}` views over GC-allocated elements; copying a slice shares its elements.
 - Function types: `(fn (A B) R ! {effects})`
 - `never`: bottom type of `break`, `continue` and `return`; fits any expected type. Not writable in source yet.
 - Strings: Go-style. `str` is an immutable `{ptr, len}`, UTF-8 by convention; separate mutable byte buffer; conversions copy.
@@ -63,9 +65,11 @@ Expression-based. Illustrative syntax:
 (for (i lo hi) body)  (for (x xs) body)
 (do e1 ... en)
 (return e)  (return)
-(new T e)  (make (slice T) n)
-(. s field)  (at xs i)
+(new T e)  (make (slice T) n)  (slice T e ...)
+(. s field)  (at xs i)  (set (at xs i) v)
 ```
+
+- One namespace for functions and variables: a parameter, `let`, `var` or `for` name may not be a function or built-in name.
 
 - `let` is sequential; types are inferred, annotations optional.
 - No shadowing: rebinding a name in scope is an error.
@@ -74,6 +78,10 @@ Expression-based. Illustrative syntax:
 - `set` works on `var`s only (not parameters or `let` bindings) and has type `unit`.
 - `while` and `for` have type `unit`; bodies are single expressions.
 - `for (i lo hi)` is half-open (`lo <= i < hi`), step 1. Bounds are evaluated once and share one integer type, which is `i`'s type. `i` is immutable.
+- `for (x xs)` iterates over a slice; `x` is an immutable copy of each element. The slice is evaluated once.
+- `(slice T e ...)` allocates a new slice; `(slice T)` is empty. `(make (slice T) n)` allocates `n` zeroed elements.
+- `at` takes any integer index and is bounds-checked. Indexing uses `at` rather than `(xs i)`, keeping one meaning for call syntax.
+- `len` works on strings and slices. `=` and `!=` work on integers, `bool`, `unit` and `str` only.
 - `(return)` is allowed only in functions returning `unit`.
 - Operators are calls to built-ins, all binary except `not`: `+ - * / %`, `< <= > >=`, `= !=`, `and or not`.
 - String built-ins: `print`, `println`, `len`. `=` on strings compares bytes.
@@ -83,7 +91,7 @@ Expression-based. Illustrative syntax:
 
 - Labels only; handlers may come later if needed.
 - Built-in: `io`, `fail`, `mut`. User-definable labels allowed.
-- `mut`: writes through pointers/slices. Writes to `var` locals are free.
+- `mut`: writes through pointers/slices, e.g. `(set (at xs i) v)`. Writes to `var` locals are free.
 - `fail` carries a Zig-style set of tags, no payload: `(fail {not-found denied})`. Sets merge.
 - Rich errors (e.g. parser positions): return a `result` sum type as data.
 - Written at decisions, inferred inside bodies. Until `decide` exists, every `defn` declares its effects.
@@ -97,8 +105,8 @@ Expression-based. Illustrative syntax:
 
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
 
-- Types: integers, `bool`, `unit`, `str`, `never` (internal).
-- Forms: `defn`, `extern`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges, `break`, `continue`, `return`, `as`, calls.
+- Types: integers, `bool`, `unit`, `str`, slices, `never` (internal).
+- Forms: `defn`, `extern`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
 - Effect checking as described above.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
 
@@ -110,5 +118,5 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Minimal meta API; meta code purity and capabilities (e.g. restricted file reads).
 - Static ↔ meta value mapping (for testing bodies against specs).
 - Dependencies (Go-style).
-- Concrete syntax details (`for` over slices, `match`, struct and sum type declarations).
+- Concrete syntax details (`match`, struct and sum type declarations).
 - Possible refinement: writes into memory allocated in the same function don't count as `mut`.
