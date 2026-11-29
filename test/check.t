@@ -251,3 +251,25 @@ for:
   $ prat a.prat
   error: in f: unknown variable i
   [1]
+
+One namespace for functions and variables:
+
+  $ printf '(defn g () i64 1) (defn f ((g i64)) i64 g)' > a.prat
+  $ prat a.prat
+  error: in f: g is already defined as a function
+  [1]
+
+  $ printf '(defn f () i64 (let ((len 1)) len))' > a.prat
+  $ prat a.prat
+  error: in f: len is a built-in
+  [1]
+
+  $ printf '(defn g () i64 1) (defn f () unit (for (g 0 3) (do)))' > a.prat
+  $ prat a.prat
+  error: in f: g is already defined as a function
+  [1]
+
+  $ printf '(defn f () unit (do (var print 1)))' > a.prat
+  $ prat a.prat
+  error: in f: print is a built-in
+  [1]

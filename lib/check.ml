@@ -47,6 +47,11 @@ let conforms actual expected = actual = expected || actual = TNever
 let loop_depth = ref 0
 let current_ret = ref TUnit
 
+let local_name sigs env x =
+  if List.mem_assoc x env then error "%s is already defined" x;
+  if List.mem_assoc x sigs then error "%s is already defined as a function" x;
+  if List.mem x builtins then error "%s is a built-in" x
+
 let rec infer sigs env (e : expr) : Tast.expr =
   match e with
   | While (c, body) ->
@@ -56,7 +61,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
       let body = Fun.protect ~finally:(fun () -> decr loop_depth) (fun () -> infer sigs env body) in
       mk (Tast.While (c, body)) TUnit
   | For (i, lo, hi, body) ->
-      if List.mem_assoc i env then error "%s is already defined" i;
+      local_name sigs env i;
       let (lo : Tast.expr), (hi : Tast.expr) = pair sigs env lo hi in
       if not (is_int lo.ty && lo.ty = hi.ty) then
         error "for bounds must be integers of the same type, got %s and %s" (show_ty lo.ty)
@@ -155,7 +160,7 @@ and if_ sigs env c (a : Tast.expr) (b : Tast.expr) =
   mk (Tast.If (c, a, b)) (if a.ty = TNever then b.ty else a.ty)
 
 and binding sigs env x ann e : Tast.expr =
-  if List.mem_assoc x env then error "%s is already defined" x;
+  local_name sigs env x;
   match ann with
   | None -> infer sigs env e
   | Some a ->
@@ -278,7 +283,15 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
       check_unique ("parameter in " ^ name ^ ":") (List.map fst params);
       current_ret := ret;
       let body =
-        try check sigs (List.map (fun (x, t) -> (x, (t, false))) params) body ret
+        try
+          let env =
+            List.fold_left
+              (fun env (x, t) ->
+                local_name sigs [] x;
+                (x, (t, false)) :: env)
+              [] params
+          in
+          check sigs env body ret
         with Error msg -> error "in %s: %s" name msg
       in
       if not (conforms body.ty ret) then
