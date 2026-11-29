@@ -1,7 +1,6 @@
 Errors:
 
   $ cat > defs.prat <<'X'
-  > (defenum (option T) (some (value T)) (none))
   > (defstruct p (x i64))
   > X
 
@@ -38,7 +37,6 @@ Errors:
 Running:
 
   $ cat > opt.prat <<'X'
-  > (defenum (option T) (some (value T)) (none))
   > (defenum (result T E) (ok (value T)) (err (error E)))
   > (defn find ((xs (slice i64)) (x i64)) (option i64)
   >   (do (for (i 0 (len xs))
@@ -71,3 +69,10 @@ Running:
   err division by zero
   inferred
   [7]
+
+option comes from the prelude and cannot be redefined:
+
+  $ printf '(defenum (option T) (some (value T)) (none)) (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: duplicate function option
+  [1]
