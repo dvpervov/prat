@@ -9,13 +9,20 @@ let error fmt =
     (fun s -> raise (Error ((match !pos with Some p -> Sexp.prefix p | None -> "") ^ s)))
     fmt
 
+type names = (string, unit) Hashtbl.t
+
 type ctx = {
   prefix : string;
-  own : string list;
-  imports : (string * (string * string list * string list)) list;
-  selected : (string * string) list;
+  own : names;
+  imports : (string * (string * names * names)) list;
+  selected : (string, string) Hashtbl.t;
   params : string list;
 }
+
+let names list =
+  let h = Hashtbl.create 64 in
+  List.iter (fun n -> Hashtbl.replace h n ()) list;
+  h
 
 let base x = match String.index_opt x '.' with Some i -> String.sub x 0 i | None -> x
 
@@ -26,18 +33,18 @@ let name ctx x =
       match List.assoc_opt q ctx.imports with
       | None -> error "unknown package %s in %s" q x
       | Some (prefix, exported, defined) ->
-          if not (List.mem (base rest) defined) then error "%s has no definition %s" q (base rest);
-          if not (List.mem (base rest) exported) then error "%s does not export %s" q (base rest);
+          if not (Hashtbl.mem defined (base rest)) then error "%s has no definition %s" q (base rest);
+          if not (Hashtbl.mem exported (base rest)) then error "%s does not export %s" q (base rest);
           prefix ^ rest)
   | _ -> (
       if List.mem x ctx.params then x
-      else if List.mem (base x) ctx.own then ctx.prefix ^ x
-      else match List.assoc_opt (base x) ctx.selected with Some prefix -> prefix ^ x | None -> x)
+      else if Hashtbl.mem ctx.own (base x) then ctx.prefix ^ x
+      else match Hashtbl.find_opt ctx.selected (base x) with Some prefix -> prefix ^ x | None -> x)
 
 let binder ctx x =
   if String.contains x '/' then error "name %s cannot contain '/'" x;
-  if ctx.prefix <> "" && List.mem x ctx.own then error "%s is already defined as a function" x;
-  if List.mem_assoc x ctx.selected then error "%s is already defined as an import" x
+  if ctx.prefix <> "" && Hashtbl.mem ctx.own x then error "%s is already defined as a function" x;
+  if Hashtbl.mem ctx.selected x then error "%s is already defined as an import" x
 
 let rec ty ctx = function
   | TNamed (n, args) -> TNamed (name ctx n, List.map (ty ctx) args)

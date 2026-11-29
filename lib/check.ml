@@ -72,14 +72,21 @@ let fits n = function
 
 let conforms actual expected = actual = expected || actual = TNever
 type world = {
-  sigs : (string * (ty list * ty)) list;
-  structs : (string * (string * ty) list) list;
-  enums : (string * (string list * (string * (string * ty) list) list)) list;
-  deferrors : (string * string) list;
-  abstract : string list;
-  hidden : string list;
-  decls : decl list;
+  sigs : (string, ty list * ty) Hashtbl.t;
+  structs : (string, (string * ty) list) Hashtbl.t;
+  enums : (string, string list * (string * (string * ty) list) list) Hashtbl.t;
+  deferrors : (string, string) Hashtbl.t;
+  abstract : (string, unit) Hashtbl.t;
+  hidden : (string, unit) Hashtbl.t;
+  decls : (string, decl) Hashtbl.t;
 }
+
+let table pairs =
+  let h = Hashtbl.create 64 in
+  List.iter (fun (k, v) -> Hashtbl.replace h k v) pairs;
+  h
+
+let set names = table (List.map (fun n -> (n, ())) names)
 
 type cx = { w : world; ret : ty; pkg : string; loop : int }
 
@@ -90,7 +97,7 @@ let owner n = match String.rindex_opt n '/' with Some i -> String.sub n 0 (i + 1
 
 let reveal cx t what =
   match t with
-  | TNamed (n, _) when List.mem n cx.w.abstract && owner n <> cx.pkg ->
+  | TNamed (n, _) when Hashtbl.mem cx.w.abstract n && owner n <> cx.pkg ->
       error "%s is abstract here: cannot %s" n what
   | _ -> ()
 
@@ -106,7 +113,7 @@ let rec check_ty w ?(params = []) = function
   | TNamed (p, []) when List.mem p params -> ()
   | TNamed (n, args) -> (
       List.iter (check_ty w ~params) args;
-      match (List.assoc_opt n w.structs, List.assoc_opt n w.enums) with
+      match (Hashtbl.find_opt w.structs n, Hashtbl.find_opt w.enums n) with
       | Some _, _ -> if args <> [] then error "%s takes no type arguments" n
       | _, Some (ps, _) ->
           if List.length ps <> List.length args then
@@ -134,14 +141,14 @@ let rec unify params pattern actual binds =
 
 let rec by_value w seen t =
   match t with
-  | TNamed (n, args) when List.mem_assoc n w.structs || List.mem_assoc n w.enums ->
+  | TNamed (n, args) when Hashtbl.mem w.structs n || Hashtbl.mem w.enums n ->
       if List.mem t seen then error "type %s contains itself" (show_ty t);
       if List.length seen > 64 then error "type %s is nested too deeply" (show_ty t);
       let fields =
-        match List.assoc_opt n w.structs with
+        match Hashtbl.find_opt w.structs n with
         | Some fields -> List.map snd fields
         | None ->
-            let params, variants = List.assoc n w.enums in
+            let params, variants = Hashtbl.find w.enums n in
             if List.length params <> List.length args then []
             else List.concat_map (fun (_, fs) -> List.map (fun (_, ft) -> subst params args ft) fs) variants
       in
@@ -150,7 +157,7 @@ let rec by_value w seen t =
 
 let rec has_zero w = function
   | TInt _ | TFloat _ | TBool | TUnit | TStr | TSlice _ | TNamed ("option", [ _ ]) -> true
-  | TNamed (n, []) when List.mem_assoc n w.structs -> List.for_all (fun (_, t) -> has_zero w t) (List.assoc n w.structs)
+  | TNamed (n, []) when Hashtbl.mem w.structs n -> List.for_all (fun (_, t) -> has_zero w t) (Hashtbl.find w.structs n)
   | _ -> false
 
 let split_variant name =
@@ -160,14 +167,14 @@ let split_variant name =
   | _ -> None
 
 let enum_def w en =
-  match List.assoc_opt en w.enums with Some def -> def | None -> error "unknown enum %s" en
+  match Hashtbl.find_opt w.enums en with Some def -> def | None -> error "unknown enum %s" en
 
 let enum_variants_at w en args =
   let params, variants = enum_def w en in
   List.map (fun (v, fs) -> (v, List.map (fun (f, t) -> (f, subst params args t)) fs)) variants
 
 let struct_fields w = function
-  | TNamed (n, []) when List.mem_assoc n w.structs -> List.assoc n w.structs
+  | TNamed (n, []) when Hashtbl.mem w.structs n -> Hashtbl.find w.structs n
   | t -> error "%s is not a struct" (show_ty t)
 
 let field_ty w t f =
@@ -178,9 +185,9 @@ let field_ty w t f =
 let local_name cx env x =
   if is_keyword x then error "keyword %s cannot be a name" x;
   if List.mem_assoc x env then error "%s is already defined" x;
-  if List.mem_assoc x cx.w.sigs then error "%s is already defined as a function" x;
-  if List.mem_assoc x cx.w.structs then error "%s is already defined as a struct" x;
-  if List.mem_assoc x cx.w.enums then error "%s is already defined as an enum" x;
+  if Hashtbl.mem cx.w.sigs x then error "%s is already defined as a function" x;
+  if Hashtbl.mem cx.w.structs x then error "%s is already defined as a struct" x;
+  if Hashtbl.mem cx.w.enums x then error "%s is already defined as an enum" x;
   if String.contains x '.' then error "name %s cannot contain '.'" x;
   if List.mem x builtins then error "%s is a built-in" x
 
@@ -402,20 +409,20 @@ let rec infer cx env (e : expr) : Tast.expr =
       let fn = home ^ m in
       if List.mem fn builtins then infer cx env (Call (fn, Var x :: args))
       else (
-        match List.assoc_opt fn cx.w.sigs with
+        match Hashtbl.find_opt cx.w.sigs fn with
         | Some (first :: _, _) when first = t ->
-            if List.mem fn cx.w.hidden && owner fn <> cx.pkg then
+            if Hashtbl.mem cx.w.hidden fn && owner fn <> cx.pkg then
               error "%s does not export %s" (String.sub home 0 (max 0 (String.length home - 1))) m;
             infer cx env (Call (fn, Var x :: args))
         | Some _ -> error "%s is not a method of %s: its first parameter has another type" m (show_ty t)
         | None -> error "%s has no method %s" (show_ty t) m)
-  | Call (f, args) when List.mem_assoc f cx.w.structs || split_variant f <> None ->
+  | Call (f, args) when Hashtbl.mem cx.w.structs f || split_variant f <> None ->
       positional cx env f args None
   | Match (e, arms) -> match_ cx env e arms None
   | Try e ->
       let e =
         match e with
-        | Var f when (not (List.mem_assoc f env)) && List.mem_assoc f cx.w.sigs -> infer cx env (Call (f, []))
+        | Var f when (not (List.mem_assoc f env)) && Hashtbl.mem cx.w.sigs f -> infer cx env (Call (f, []))
         | e -> infer cx env e
       in
       let ret = cx.ret in
@@ -423,8 +430,8 @@ let rec infer cx env (e : expr) : Tast.expr =
         match (e.ty, ret) with
         | TNamed ("result", [ t; err ]), TNamed ("result", [ _; err' ]) when err = err' -> (t, None)
         | TNamed ("result", [ t; TNamed (n, []) ]), TNamed ("result", [ _; TError ])
-          when List.mem_assoc n cx.w.deferrors ->
-            (t, Some (List.assoc n cx.w.deferrors))
+          when Hashtbl.mem cx.w.deferrors n ->
+            (t, Some (Hashtbl.find cx.w.deferrors n))
         | TNamed ("result", [ _; err ]), TNamed ("result", [ _; TError ]) ->
             error "%s cannot be converted to error: declare (deferror %s ...)" (show_ty err) (show_ty err)
         | TNamed ("option", [ t ]), TNamed ("option", [ _ ]) -> (t, None)
@@ -438,7 +445,7 @@ let rec infer cx env (e : expr) : Tast.expr =
       let e = infer cx env e in
       if e.ty <> TError then error "error-as needs an error, got %s" (show_ty e.ty);
       (match t with
-      | TNamed (n, []) when List.mem_assoc n cx.w.deferrors -> ()
+      | TNamed (n, []) when Hashtbl.mem cx.w.deferrors n -> ()
       | t -> error "error-as: %s has no deferror declaration" (show_ty t));
       mk (Tast.ErrorAs e) (TNamed ("option", [ t ]))
   | Field (e, f) ->
@@ -472,7 +479,7 @@ let rec infer cx env (e : expr) : Tast.expr =
         error "field %s has type %s, but is set to %s" f (show_ty t) (show_ty v.ty);
       mk (Tast.SetField (x, path, v)) TUnit
   | Call (f, args) -> (
-      match List.assoc_opt f cx.w.sigs with
+      match Hashtbl.find_opt cx.w.sigs f with
       | None -> error "unknown function %s" f
       | Some (params, ret) ->
           let args =
@@ -538,7 +545,7 @@ and ctor_fields cx name =
       | Some fields -> fields
       | None -> error "%s has no variant %s" en v)
   | None -> (
-      match List.assoc_opt name cx.w.structs with
+      match Hashtbl.find_opt cx.w.structs name with
       | Some fields -> fields
       | None -> error "unknown type: %s" name)
 
@@ -599,7 +606,7 @@ and match_ cx env e arms expected =
   let e = infer cx env e in
   let variants =
     match e.ty with
-    | TNamed (en, args) when List.mem_assoc en cx.w.enums -> enum_variants_at cx.w en args
+    | TNamed (en, args) when Hashtbl.mem cx.w.enums en -> enum_variants_at cx.w en args
     | t -> error "cannot match on %s" (show_ty t)
   in
   reveal cx e.ty "match on it";
@@ -645,13 +652,12 @@ and match_ cx env e arms expected =
   mk (Tast.Match (e, arms)) ty
 
 and check_unique what names =
-  let rec go seen = function
-    | [] -> ()
-    | n :: rest ->
-        if List.mem n seen then error "duplicate %s %s" what n;
-        go (n :: seen) rest
-  in
-  go [] names
+  let seen = Hashtbl.create 16 in
+  List.iter
+    (fun n ->
+      if Hashtbl.mem seen n then error "duplicate %s %s" what n;
+      Hashtbl.replace seen n ())
+    names
 
 and binding cx env x ann e : Tast.expr =
   local_name cx env x;
@@ -718,11 +724,11 @@ let show_effect = function
   | Io -> "io"
   | Label l -> l
 
-let callee_effects decls f =
+let callee_effects w f =
   match f with
   | "std/io/print" | "std/io/println" -> Some [ Io ]
   | _ -> (
-      match List.find_opt (fun d -> decl_name d = f) decls with
+      match Hashtbl.find_opt w.decls f with
       | Some (Extern { effects = None; _ }) -> None
       | Some (Defn { effects; _ } | Extern { effects; _ }) -> Some (atoms effects)
       | Some (Struct _ | Enum _ | Deferror _) | None -> Some [])
@@ -731,13 +737,13 @@ let rec calls (e : Tast.expr) =
   let here = match e.desc with Call (f, _) -> [ f ] | _ -> [] in
   here @ List.concat_map calls (Tast.children e)
 
-let check_effects decls warn name effects body =
+let check_effects w warn name effects body =
   let declared = atoms effects in
   let used =
     List.concat_map
       (fun g ->
         let es =
-          match callee_effects decls g with
+          match callee_effects w g with
           | Some es -> es
           | None -> error "in %s: calls extern %s, which has no declared effects" name g
         in
@@ -777,12 +783,12 @@ let check_decl w warn : decl -> Tast.decl = function
       (try List.iter (fun (_, t) -> check_ty w t) fields with Error msg -> error "in %s: %s" name msg);
       Tast.Struct { name; fields }
   | Deferror { ty; fn } ->
-      if not (List.mem_assoc ty w.structs || List.mem_assoc ty w.enums) then
+      if not (Hashtbl.mem w.structs ty || Hashtbl.mem w.enums ty) then
         error "deferror: unknown type %s" ty;
-      (match List.assoc_opt ty w.enums with
+      (match Hashtbl.find_opt w.enums ty with
       | Some (_ :: _, _) -> error "deferror: %s is generic" ty
       | _ -> ());
-      (match List.find_opt (function Defn { name; _ } -> name = fn | _ -> false) w.decls with
+      (match Hashtbl.find_opt w.decls fn with
       | Some (Defn { params = [ (_, pt) ]; ret = TStr; effects; _ }) when pt = TNamed (ty, []) ->
           if atoms effects <> [] then error "deferror: %s must be pure" fn
       | _ -> error "deferror: %s must be a function from %s to str" fn ty);
@@ -819,7 +825,7 @@ let check_decl w warn : decl -> Tast.decl = function
       in
       if not (conforms body.ty ret) then
         error "in %s: body has type %s, declared %s" name (show_ty body.ty) (show_ty ret);
-      if name <> "main" then check_effects w.decls warn name effects body;
+      if name <> "main" then check_effects w warn name effects body;
       Tast.Defn { name; params; ret; effects; body }
 
 let setup ?(abstract = []) ?(hidden = []) decls =
@@ -838,18 +844,22 @@ let setup ?(abstract = []) ?(hidden = []) decls =
   check_unique "deferror for" (List.map fst deferrors);
   let w =
     {
-      sigs = List.filter_map signature decls;
-      structs = List.filter_map (function Struct { name; fields } -> Some (name, fields) | _ -> None) decls;
+      sigs = table (List.filter_map signature decls);
+      structs = table (List.filter_map (function Struct { name; fields } -> Some (name, fields) | _ -> None) decls);
       enums =
-        List.filter_map (function Enum { name; params; variants } -> Some (name, (params, variants)) | _ -> None) decls;
-      deferrors;
-      abstract;
-      hidden;
-      decls;
+        table
+          (List.filter_map (function Enum { name; params; variants } -> Some (name, (params, variants)) | _ -> None) decls);
+      deferrors = table deferrors;
+      abstract = set abstract;
+      hidden = set hidden;
+      decls = table (List.filter_map (fun d -> match decl_name d with "" -> None | n -> Some (n, d)) decls);
     }
   in
-  List.iter (fun n -> by_value w [] (TNamed (n, []))) (List.map fst w.structs);
-  List.iter (fun (n, (params, _)) -> if params = [] then by_value w [] (TNamed (n, []))) w.enums;
+  List.iter
+    (function
+      | Struct { name; _ } | Enum { name; params = []; _ } -> by_value w [] (TNamed (name, []))
+      | _ -> ())
+    decls;
   w
 
 let program ?abstract ?hidden decls =

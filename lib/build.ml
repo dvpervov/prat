@@ -174,34 +174,32 @@ let load_all root project entry =
 
 let resolve entry packages =
   let prefix rel = if rel = entry then "" else rel ^ "/" in
-  let lookup pkg =
-    match List.assoc_opt pkg Std.packages with
-    | Some names -> (pkg ^ "/", names, names)
-    | None ->
-        let p = List.assoc pkg packages in
-        (prefix pkg, p.exported, p.names)
+  let tables =
+    List.map (fun (rel, p) -> (rel, (prefix rel, Resolve.names p.exported, Resolve.names p.names))) packages
   in
+  let std = List.map (fun (pkg, names) -> (pkg, (pkg ^ "/", Resolve.names names, Resolve.names names))) Std.packages in
+  let lookup pkg = match List.assoc_opt pkg std with Some t -> t | None -> List.assoc pkg tables in
   List.concat_map
     (fun (rel, pkg) ->
+      let _, _, own = List.assoc rel tables in
       List.concat_map
         (fun f ->
           try
             let imports = List.map (fun i -> (qualifier i, lookup i.pkg)) f.imports in
-            let selected =
-              List.concat_map
-                (fun (i : import) ->
-                  let pre, exported, names = lookup i.pkg in
-                  List.map
-                    (fun n ->
-                      if not (List.mem n names) then error "%s has no definition %s" (qualifier i) n;
-                      if not (List.mem n exported) then error "%s does not export %s" (qualifier i) n;
-                      if List.mem n pkg.names then
-                        error "%s is imported from %s but also defined in this package" n (qualifier i);
-                      (n, pre))
-                    i.names)
-                f.imports
-            in
-            let ctx = { Resolve.prefix = prefix rel; own = pkg.names; imports; selected; params = [] } in
+            let selected = Hashtbl.create 16 in
+            List.iter
+              (fun (i : import) ->
+                let pre, exported, names = lookup i.pkg in
+                List.iter
+                  (fun n ->
+                    if not (Hashtbl.mem names n) then error "%s has no definition %s" (qualifier i) n;
+                    if not (Hashtbl.mem exported n) then error "%s does not export %s" (qualifier i) n;
+                    if Hashtbl.mem own n then
+                      error "%s is imported from %s but also defined in this package" n (qualifier i);
+                    Hashtbl.replace selected n pre)
+                  i.names)
+              f.imports;
+            let ctx = { Resolve.prefix = prefix rel; own; imports; selected; params = [] } in
             List.map (Resolve.decl ctx) f.decls
           with Resolve.Error msg | Error msg -> raise (Error (located f.path msg)))
         pkg.files)
