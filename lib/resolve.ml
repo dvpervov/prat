@@ -7,7 +7,7 @@ let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
 type ctx = {
   prefix : string;
   own : string list;
-  imports : (string * (string * string list)) list;
+  imports : (string * (string * string list * string list)) list;
   selected : (string * string) list;
   params : string list;
 }
@@ -20,8 +20,9 @@ let name ctx x =
       let q = String.sub x 0 i and rest = String.sub x (i + 1) (String.length x - i - 1) in
       match List.assoc_opt q ctx.imports with
       | None -> error "unknown package %s in %s" q x
-      | Some (prefix, names) ->
-          if not (List.mem (base rest) names) then error "%s has no definition %s" q (base rest);
+      | Some (prefix, exported, defined) ->
+          if not (List.mem (base rest) defined) then error "%s has no definition %s" q (base rest);
+          if not (List.mem (base rest) exported) then error "%s does not export %s" q (base rest);
           prefix ^ rest)
   | _ -> (
       if List.mem x ctx.params then x

@@ -196,3 +196,102 @@ Aliases and selected names:
   $ prat build
   error: main.prat: bad import: (import "lib/geo" :as)
   [1]
+
+  $ cd ..
+
+Exports and abstract types:
+
+  $ mkdir -p exp/lib/acc && cd exp
+  $ printf '(project)' > project.prat
+  $ cat > lib/acc/counter.prat <<'X'
+  > (export counter new incr value mood mood-of (color ..) paint)
+  > (defstruct counter (n i64))
+  > (defenum mood (happy) (sad))
+  > (defenum color (red) (green))
+  > (defn new () counter (counter 0))
+  > (defn incr ((c counter)) counter (counter (+ (. c n) 1)))
+  > (defn value ((c counter)) i64 (. c n))
+  > (defn secret () i64 7)
+  > (defn mood-of ((n i64)) mood (if (> n 1) mood.happy mood.sad))
+  > (defn paint ((c color)) i64 (match c ((red) 10) ((green) 20)))
+  > X
+  $ cat > lib/acc/more.prat <<'X'
+  > (export twice)
+  > (defn twice ((c counter)) counter (incr (incr c)))
+  > X
+  $ cat > main.prat <<'X'
+  > (import "lib/acc")
+  > (defn main () i64
+  >   (let ((c (acc/twice (acc/incr (acc/new))))
+  >         (m (acc/mood-of (acc/value c))))
+  >     (+ (acc/value c) (acc/paint acc/color.green))))
+  > X
+  $ prat build && ./build/exp
+  [23]
+
+Only exported names are visible:
+
+  $ printf '(import "lib/acc") (defn main () i64 (acc/secret))' > main.prat
+  $ prat build
+  error: main.prat: acc does not export secret
+  [1]
+
+  $ printf '(import "lib/acc" (secret)) (defn main () i64 0)' > main.prat
+  $ prat build
+  error: main.prat: acc does not export secret
+  [1]
+
+Abstract types hide their representation outside the package:
+
+  $ printf '(import "lib/acc") (defn main () i64 (acc/value (acc/counter 5)))' > main.prat
+  $ prat build
+  error: in main: lib/acc/counter is abstract here: cannot construct it
+  [1]
+
+  $ printf '(import "lib/acc") (defn main () i64 (. (acc/new) n))' > main.prat
+  $ prat build
+  error: in main: lib/acc/counter is abstract here: cannot access its fields
+  [1]
+
+  $ printf '(import "lib/acc") (defn main () i64 (do (var c (acc/new)) (set (. c n) 1) 0))' > main.prat
+  $ prat build
+  error: in main: lib/acc/counter is abstract here: cannot set its fields
+  [1]
+
+  $ printf '(import "lib/acc") (defn main () i64 (match (acc/mood-of 2) ((happy) 1) ((sad) 0)))' > main.prat
+  $ prat build
+  error: in main: lib/acc/mood is abstract here: cannot match on it
+  [1]
+
+  $ printf '(import "lib/acc") (defn main () i64 (do (acc/mood-of 1) (let ((m acc/mood acc/mood.happy)) 0)))' > main.prat
+  $ prat build
+  error: in main: lib/acc/mood is abstract here: cannot construct it
+  [1]
+
+Export errors:
+
+  $ printf '(import "lib/acc") (defn main () i64 0)' > main.prat
+  $ printf '(export nope)' > lib/acc/bad.prat
+  $ prat build
+  error: lib/acc exports nope, which is not defined
+  [1]
+
+  $ printf '(export (new ..))' > lib/acc/bad.prat
+  $ prat build
+  error: lib/acc exports new twice
+  [1]
+
+  $ printf '(export (secret ..))' > lib/acc/bad.prat
+  $ prat build
+  error: lib/acc: only types can be exported with (secret ..)
+  [1]
+
+  $ printf '(export leak) (defstruct hidden (x i64)) (defn leak () hidden (hidden 1))' > lib/acc/bad.prat
+  $ prat build
+  error: lib/acc: exported leak mentions unexported type hidden
+  [1]
+
+  $ printf '(export (wrap ..)) (defstruct hidden (x i64)) (defstruct wrap (h (slice hidden)))' > lib/acc/bad.prat
+  $ prat build
+  error: lib/acc: exported wrap mentions unexported type hidden
+  [1]

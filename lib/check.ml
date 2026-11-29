@@ -63,6 +63,16 @@ let loop_depth = ref 0
 let current_ret = ref TUnit
 let structs : (string * (string * ty) list) list ref = ref []
 let enums : (string * (string list * (string * (string * ty) list) list)) list ref = ref []
+let abstract : string list ref = ref []
+let current_pkg = ref ""
+
+let owner n = match String.rindex_opt n '/' with Some i -> String.sub n 0 (i + 1) | None -> ""
+
+let reveal t what =
+  match t with
+  | TNamed (n, _) when List.mem n !abstract && owner n <> !current_pkg ->
+      error "%s is abstract here: cannot %s" n what
+  | _ -> ()
 
 let rec check_ty ?(params = []) = function
   | TSlice t -> check_ty ~params t
@@ -319,6 +329,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | Match (e, arms) -> match_ sigs env e arms None
   | Field (e, f) ->
       let e = infer sigs env e in
+      reveal e.ty "access its fields";
       mk (Tast.Field (e, f)) (field_ty e.ty f)
   | SetField (place, f, v) ->
       let rec root = function
@@ -334,7 +345,12 @@ let rec infer sigs env (e : expr) : Tast.expr =
         match List.assoc_opt x env with
         | None -> error "unknown variable %s" x
         | Some (_, false) -> error "cannot set a field of %s: it is not a var" x
-        | Some (t, true) -> List.fold_left field_ty t path
+        | Some (t, true) ->
+            List.fold_left
+              (fun t f ->
+                reveal t "set its fields";
+                field_ty t f)
+              t path
       in
       let v = check sigs env v t in
       if not (conforms v.ty t) then
@@ -422,6 +438,7 @@ and construct sigs env name fields expected =
         (f, e))
       fields
   in
+  reveal (TNamed ((match split_variant name with Some (en, _) -> en | None -> name), [])) "construct it";
   match split_variant name with
   | None -> mk (Tast.Construct (checked raw)) (TNamed (name, []))
   | Some (en, v) ->
@@ -453,6 +470,7 @@ and match_ sigs env e arms expected =
     | TNamed (en, args) when List.mem_assoc en !enums -> enum_variants_at en args
     | t -> error "cannot match on %s" (show_ty t)
   in
+  reveal e.ty "match on it";
   let body env b = match expected with Some t -> check sigs env b t | None -> infer sigs env b in
   let rec go seen = function
     | [] -> []
@@ -659,6 +677,7 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
   | Defn { name; params; ret; effects; body } ->
       check_signature name params ret;
       current_ret := ret;
+      current_pkg := owner name;
       let body =
         try
           let env =

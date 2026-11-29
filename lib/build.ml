@@ -6,6 +6,20 @@ let read path = In_channel.with_open_bin path In_channel.input_all
 
 type import = { pkg : string; alias : string option; names : string list }
 
+let split_exports path (forms : Sexp.t list) =
+  List.partition_map
+    (function
+      | Sexp.List (Sym "export" :: items) as s ->
+          let item = function
+            | Sexp.Sym n -> (n, false)
+            | List [ Sym n; Sym ".." ] -> (n, true)
+            | _ -> error "%s: bad export: %s" path (Sexp.to_string s)
+          in
+          Left (List.map item items)
+      | form -> Right form)
+    forms
+  |> fun (exports, forms) -> (List.concat exports, forms)
+
 let split_imports path (forms : Sexp.t list) =
   List.partition_map
     (function
@@ -28,7 +42,8 @@ let split_imports path (forms : Sexp.t list) =
 
 let prelude () = Ast.of_sexp (Sexp.parse_all Prelude.source)
 
-let compile decls ~c_path ~exe =
+let compile ?(abstract = []) decls ~c_path ~exe =
+  Check.abstract := abstract;
   let decls, warnings = Check.program decls in
   List.iter (fun w -> prerr_endline ("warning: " ^ w)) warnings;
   let c = Emit.program decls in
@@ -38,6 +53,7 @@ let compile decls ~c_path ~exe =
 
 let single path =
   let imports, forms = split_imports path (Sexp.parse_all (read path)) in
+  let _, forms = split_exports path forms in
   List.iter
     (fun i ->
       if String.starts_with ~prefix:"std/" i.pkg then error "no such package %s" i.pkg
@@ -46,8 +62,14 @@ let single path =
   let base = Filename.remove_extension path in
   compile (prelude () @ Ast.of_sexp forms) ~c_path:(base ^ ".c") ~exe:base
 
-type file = { path : string; imports : import list; decls : Ast.decl list }
-type package = { files : file list; names : string list }
+type file = { path : string; imports : import list; exports : (string * bool) list; decls : Ast.decl list }
+
+type package = {
+  files : file list;
+  names : string list;
+  exported : string list;
+  abstract : string list;
+}
 
 let qualifier i = match i.alias with Some a -> a | None -> Filename.basename i.pkg
 
@@ -84,14 +106,58 @@ let load_package root project entry rel =
     let path = if rel = "" then name else Filename.concat rel name in
     try
       let imports, forms = split_imports path (Sexp.parse_all (read (Filename.concat root path))) in
+      let exports, forms = split_exports path forms in
       List.iter (fun i -> validate_import project entry path i.pkg) imports;
       check_distinct path "named" (List.map qualifier imports);
       check_distinct path "bring in" (List.concat_map (fun (i : import) -> i.names) imports);
-      { path; imports; decls = Ast.of_sexp forms }
+      { path; imports; exports; decls = Ast.of_sexp forms }
     with Sexp.Error msg | Ast.Error msg -> error "%s: %s" path msg
   in
   let files = List.map file names in
-  { files; names = List.concat_map (fun f -> List.map Check.decl_name f.decls) files }
+  let decls = List.concat_map (fun f -> f.decls) files in
+  let names = List.map Check.decl_name decls in
+  let types = List.filter_map (function Ast.Struct { name; _ } | Enum { name; _ } -> Some name | _ -> None) decls in
+  let exports = List.concat_map (fun f -> f.exports) files in
+  if exports = [] then { files; names; exported = names; abstract = [] }
+  else
+    let pkg = if rel = "" then "the main package" else rel in
+    List.iteri
+      (fun i (n, _) ->
+        if List.exists (fun (m, _) -> m = n) (List.filteri (fun j _ -> j < i) exports) then
+          error "%s exports %s twice" pkg n)
+      exports;
+    List.iter
+      (fun (n, transparent) ->
+        if not (List.mem n names) then error "%s exports %s, which is not defined" pkg n;
+        if transparent && not (List.mem n types) then error "%s: only types can be exported with (%s ..)" pkg n)
+      exports;
+    let exported = List.map fst exports in
+    let rec visible = function
+      | Ast.TNamed (n, args) ->
+          if List.mem n types && not (List.mem n exported) then Some n else List.find_map visible args
+      | TSlice t -> visible t
+      | TMap (k, v) -> ( match visible k with Some n -> Some n | None -> visible v)
+      | _ -> None
+    in
+    let check_types what ts =
+      Option.iter (error "%s: exported %s mentions unexported type %s" pkg what) (List.find_map visible ts)
+    in
+    List.iter
+      (function
+        | Ast.Defn { name; params; ret; _ } | Extern { name; params; ret; _ } when List.mem name exported ->
+            check_types name (ret :: List.map snd params)
+        | Struct { name; fields } when List.mem (name, true) exports -> check_types name (List.map snd fields)
+        | Enum { name; params; variants } when List.mem (name, true) exports ->
+            check_types name
+              (List.concat_map (fun (_, fs) -> List.map snd fs) variants
+              |> List.filter (function Ast.TNamed (p, []) -> not (List.mem p params) | _ -> true))
+        | _ -> ())
+      decls;
+    let prefix = if rel = entry then "" else rel ^ "/" in
+    let abstract =
+      List.filter_map (fun t -> if List.mem (t, true) exports then None else Some (prefix ^ t)) types
+    in
+    { files; names; exported; abstract }
 
 let load_all root project entry =
   let loaded = Hashtbl.create 8 in
@@ -117,15 +183,20 @@ let resolve entry packages =
         (fun f ->
           try
             let imports =
-              List.map (fun i -> (qualifier i, (prefix i.pkg, (List.assoc i.pkg packages).names))) f.imports
+              List.map
+                (fun i ->
+                  let p = List.assoc i.pkg packages in
+                  (qualifier i, (prefix i.pkg, p.exported, p.names)))
+                f.imports
             in
             let selected =
               List.concat_map
                 (fun (i : import) ->
-                  let names = (List.assoc i.pkg packages).names in
+                  let p = List.assoc i.pkg packages in
                   List.map
                     (fun n ->
-                      if not (List.mem n names) then error "%s has no definition %s" (qualifier i) n;
+                      if not (List.mem n p.names) then error "%s has no definition %s" (qualifier i) n;
+                      if not (List.mem n p.exported) then error "%s does not export %s" (qualifier i) n;
                       if List.mem n pkg.names then
                         error "%s is imported from %s but also defined in this package" n (qualifier i);
                       (n, prefix i.pkg))
@@ -145,7 +216,8 @@ let target root project (name, main) =
   let build = Filename.concat root "build" in
   if not (Sys.file_exists build) then Sys.mkdir build 0o755;
   let exe = Filename.concat build name in
-  compile (prelude () @ resolve entry packages) ~c_path:(exe ^ ".c") ~exe
+  let abstract = List.concat_map (fun (_, p) -> p.abstract) packages in
+  compile ~abstract (prelude () @ resolve entry packages) ~c_path:(exe ^ ".c") ~exe
 
 let project selected =
   let root =

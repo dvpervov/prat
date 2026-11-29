@@ -128,7 +128,7 @@ Expression-based. Illustrative syntax:
 
 ## Modules, projects and dependencies
 
-Implemented: single-file rule, `project.prat` with targets and defaults, packages, root-relative qualified imports, cycle detection, `prat build [target]` into `build/<target>`, aliases and selected imports. Not yet: hiding, exports, abstract types, `vendor/`, `std`.
+Implemented: single-file rule, `project.prat` with targets and defaults, packages, root-relative qualified imports, cycle detection, `prat build [target]` into `build/<target>`, aliases and selected imports, exports and abstract types. Not yet: hiding, `vendor/`, `std`.
 
 ### Single files and projects
 
@@ -167,7 +167,8 @@ Implemented: single-file rule, `project.prat` with targets and defaults, package
 - `(export parse render value (shape ..))`, Haskell-style.
 - A plain type name exports the type abstractly: other packages can name it and pass values, but not construct, access fields, set fields or `match`.
 - `(shape ..)` exports the type with its fields or variants.
-- An exported signature may only mention exported types.
+- An exported signature, and the fields or variants of a `(type ..)` export, may only mention exported types.
+- In a package with `export` forms, every type not exported with `(..)` is abstract outside the package: no construction, field access, field writes or `match` there.
 - A package without `export` exports everything. `export` forms in several files of a package are combined.
 
 ### Dependencies
