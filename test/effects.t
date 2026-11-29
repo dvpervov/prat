@@ -58,3 +58,32 @@ Writing through a slice requires mut:
   $ prat a.prat
   error: in f: writing to a slice element requires effect mut, which is not declared
   [1]
+
+Writes into a slice freshly allocated by a let in the same function are not mut:
+
+  $ cat > fresh.prat <<'X'
+  > (defn squares ((n i64)) (slice i64)
+  >   (let ((xs (make (slice i64) n))
+  >         (ys (slice i64 0 0)))
+  >     (do (for (i 0 n) (set (at xs i) (* i i)))
+  >         (set (at ys 1) 5)
+  >         xs)))
+  > (defn main () i64 (at (squares 5) 4))
+  > X
+  $ prat fresh.prat
+  $ ./fresh
+  [16]
+
+A var may be reassigned, so it does not count as fresh:
+
+  $ printf '(defn f () unit (do (var xs (make (slice i64) 1)) (set (at xs 0) 1))) (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: in f: writing to a slice element requires effect mut, which is not declared
+  [1]
+
+An alias of a fresh slice does not count as fresh either:
+
+  $ printf '(defn f () unit (let ((a (make (slice i64) 1)) (b a)) (set (at b 0) 1))) (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: in f: writing to a slice element requires effect mut, which is not declared
+  [1]

@@ -282,14 +282,27 @@ let callee_effects decls f =
       | Some (Defn { effects; _ } | Extern { effects; _ }) -> Some (atoms effects)
       | None -> Some [])
 
-let rec uses (e : Tast.expr) =
+let rec fresh_names (e : Tast.expr) =
+  let here =
+    match e.desc with
+    | Let (bindings, _) ->
+        List.filter_map
+          (fun (x, (init : Tast.expr)) ->
+            match init.desc with Make _ | SliceLit _ -> Some x | _ -> None)
+          bindings
+    | _ -> []
+  in
+  here @ List.concat_map fresh_names (Tast.children e)
+
+let rec uses fresh (e : Tast.expr) =
   let here =
     match e.desc with
     | Call (f, _) -> [ `Call f ]
+    | SetAt ({ desc = Var x; _ }, _, _) when List.mem x fresh -> []
     | SetAt _ -> [ `Write ]
     | _ -> []
   in
-  here @ List.concat_map uses (Tast.children e)
+  here @ List.concat_map (uses fresh) (Tast.children e)
 
 let check_effects decls warn name effects body =
   let declared = atoms effects in
@@ -311,7 +324,7 @@ let check_effects decls warn name effects body =
                 (show_effect e))
           es;
         es)
-      (uses body)
+      (uses (fresh_names body) body)
   in
   List.iter
     (fun e ->
