@@ -225,6 +225,12 @@ let rec c_expr c_fn e =
       in
       Printf.sprintf "({ prat_map prat_mp = %s; %s prat_k; %s prat_val; %sprat_mp; })" (c_map_new kt vt)
         (c_ty kt) (c_ty vt) (String.concat "" puts)
+  | Call (("parse-f64" | "parse-i64") as f, [ s ]) ->
+      let ct, fn = if f = "parse-f64" then ("double", "prat_rt_parse_f64") else ("int64_t", "prat_rt_parse_i64") in
+      Printf.sprintf
+        "({ %s prat_n; %s prat_o; if (%s(%s, &prat_n)) { prat_o.tag = %d; prat_o.u.%s.%s = prat_n; } else { prat_o.tag = %d; } prat_o; })"
+        ct (c_ty e.ty) fn (c_expr c_fn s) (tag_of "option" "some") (c_variant "some") (c_field "value")
+        (tag_of "option" "none")
   | Call ("get", [ m; k ]) ->
       let vt = match m.ty with TMap (_, vt) -> vt | _ -> assert false in
       Printf.sprintf
@@ -328,6 +334,7 @@ let prelude =
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <errno.h>
 #include <gc.h>
 
 typedef uint8_t prat_unit;
@@ -407,11 +414,17 @@ static prat_str prat_rt_str_float(double v, int max_prec, bool single) {
   if (v != v) n = snprintf(tmp, sizeof tmp, "nan");
   else if (isinf(v)) n = snprintf(tmp, sizeof tmp, v > 0 ? "inf" : "-inf");
   else {
-    for (int prec = 1; prec <= max_prec; prec++) {
-      n = snprintf(tmp, sizeof tmp, "%.*g", prec, v);
+    int prec = 1;
+    for (; prec <= max_prec; prec++) {
+      n = snprintf(tmp, sizeof tmp, "%.*e", prec - 1, v);
       if (single ? strtof(tmp, NULL) == (float)v : strtod(tmp, NULL) == v) break;
     }
-    if (!strpbrk(tmp, ".e")) n += snprintf(tmp + n, sizeof tmp - n, ".0");
+    int exp = atoi(strchr(tmp, 'e') + 1);
+    if (exp >= -5 && exp < 17) {
+      int decimals = prec - 1 - exp;
+      n = snprintf(tmp, sizeof tmp, "%.*f", decimals > 0 ? decimals : 0, v);
+      if (!strchr(tmp, '.')) n += snprintf(tmp + n, sizeof tmp - n, ".0");
+    }
   }
   return prat_rt_str_bytes((const uint8_t *)tmp, n);
 }
@@ -578,6 +591,36 @@ static void prat_rt_bad_sub(int64_t lo, int64_t hi, int64_t len) {
   fflush(stdout);
   fprintf(stderr, "substring [%lld, %lld) out of range for length %lld\n", (long long)lo, (long long)hi, (long long)len);
   exit(2);
+}
+
+static char *prat_rt_cstr(prat_str s) {
+  char *b = GC_malloc_atomic((size_t)s.len + 1);
+  if (s.len > 0) memcpy(b, s.ptr, (size_t)s.len);
+  b[s.len] = 0;
+  return b;
+}
+
+static bool prat_rt_number_start(prat_str s) {
+  return s.len > 0 && !strchr(" \t\n\r\v\f", s.ptr[0]);
+}
+
+static bool prat_rt_parse_f64(prat_str s, double *out) {
+  if (!prat_rt_number_start(s)) return false;
+  char *b = prat_rt_cstr(s), *end;
+  double v = strtod(b, &end);
+  if (end != b + s.len) return false;
+  *out = v;
+  return true;
+}
+
+static bool prat_rt_parse_i64(prat_str s, int64_t *out) {
+  if (!prat_rt_number_start(s)) return false;
+  char *b = prat_rt_cstr(s), *end;
+  errno = 0;
+  long long v = strtoll(b, &end, 10);
+  if (end != b + s.len || errno == ERANGE) return false;
+  *out = (int64_t)v;
+  return true;
 }
 
 static void prat_rt_oob(int64_t i, int64_t len) {

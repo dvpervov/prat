@@ -23,7 +23,7 @@ let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append"; "get"; "put"; "del"; "sub"; "append-rune" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append"; "get"; "put"; "del"; "sub"; "append-rune"; "parse-f64"; "parse-i64" ]
 
 let is_int = function TInt _ -> true | _ -> false
 let is_num = function TInt _ | TFloat _ -> true | _ -> false
@@ -43,6 +43,8 @@ let builtin f ts =
   | [ TSlice t; TInt _ ] when f = "at" -> Some t
   | [ TStr; TInt _ ] when f = "at" -> Some (TInt { signed = false; bits = 8 })
   | [ (TInt _ | TFloat _ | TBool | TStr | TBuf) ] when f = "str" -> Some TStr
+  | [ TStr ] when f = "parse-f64" -> Some (TNamed ("option", [ TFloat 64 ]))
+  | [ TStr ] when f = "parse-i64" -> Some (TNamed ("option", [ i64 ]))
   | ts when f = "concat" && List.for_all (( = ) TStr) ts -> Some TStr
   | _ -> None
 

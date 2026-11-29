@@ -50,7 +50,8 @@ Separate **decisions** from **implementation**.
 - Integer literals take their type from context (default `i64`) and are range-checked; where a float is expected they become floats.
 - Float literals default to `f64`, `f32` where expected. `%` is integer-only; `=` on floats follows IEEE (NaN ≠ NaN).
 - Conversions are explicit only: `(as T e)` between numeric types; the operand's type is inferred. Integer narrowing truncates; float → int saturates (NaN → 0), like Rust.
-- `(str x)` on floats prints the shortest round-trip decimal; whole numbers end in `.0`.
+- `(str x)` on floats prints the shortest round-trip decimal: fixed notation when the decimal exponent is in `-5 ≤ exp < 17` (whole numbers end in `.0`), exponent notation otherwise (`1e+20`, `1e-06`).
+- `(parse-f64 s)` / `(parse-i64 s)` return `option`, via C `strtod`/`strtoll`; the whole string must be consumed. Core builtins and the future std rely on C where it makes sense.
 - Integer arithmetic wraps for every width.
 - `unit` is a one-byte dummy value in C.
 
@@ -186,7 +187,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
 - String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`, `at`, `sub`, `append-rune`.
 - Effect checking as described above.
-- Prelude (embedded in the compiler, `lib/prelude.ml`): `option`.
+- Prelude (embedded in the compiler, `lib/prelude.ml`): `option`, `result`.
 - Projects and packages (see above): `lib/project.ml`, `lib/resolve.ml`, `lib/build.ml`.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
 
@@ -199,7 +200,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Core ↔ meta value mapping (for testing bodies against specs).
 - Exact `import`/`export` syntax (hiding, aliases); how files of a package are compiled together.
 - Exponent syntax for float literals (`1e20`).
-- Generic structs; whether `result` should join `option` in the prelude.
+- Generic structs.
 - Zero `map` values (e.g. inside `(make (slice (map K V)) n)`) are null references, like `buf`.
 - Nested patterns and equality on enums.
 - Structs: recursive structs (need pointers), equality, default field values, writing a field of a slice element.

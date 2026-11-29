@@ -68,3 +68,18 @@ Out-of-range substrings exit with 2:
   $ ./subo
   substring [2, 5) out of range for length 3
   [2]
+
+Parsing numbers:
+
+  $ cat > nums.prat <<'X'
+  > (defn f ((s str)) str (match (parse-f64 s) ((some v) (str v)) ((none) "none")))
+  > (defn i ((s str)) str (match (parse-i64 s) ((some v) (str v)) ((none) "none")))
+  > (defn main () i64
+  >   (do (println (concat (f "3.25") " " (f "-1e3") " " (f "0.1") " " (f "") " " (f " 1") " " (f "1x")))
+  >       (println (concat (i "42") " " (i "-7") " " (i "9223372036854775807") " " (i "9223372036854775808") " " (i "4.5") " " (i "")))
+  >       0))
+  > X
+  $ prat nums.prat
+  $ ./nums
+  3.25 -1000.0 0.1 none none none
+  42 -7 9223372036854775807 none none none

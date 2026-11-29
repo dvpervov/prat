@@ -37,7 +37,6 @@ Errors:
 Running:
 
   $ cat > opt.prat <<'X'
-  > (defenum (result T E) (ok (value T)) (err (error E)))
   > (defn find ((xs (slice i64)) (x i64)) (option i64)
   >   (do (for (i 0 (len xs))
   >         (if (= (at xs i) x) (return (option.some i)) (do)))
@@ -76,3 +75,10 @@ option comes from the prelude and cannot be redefined:
   $ prat a.prat
   error: duplicate function option
   [1]
+
+result comes from the prelude too:
+
+  $ printf '(defn half ((n i64)) (result i64 str) (if (= (%% n 2) 0) (result.ok (/ n 2)) (result.err "odd"))) (defn main () i64 (match (half 10) ((ok v) v) ((err _) 0)))' > r.prat
+  $ prat r.prat
+  $ ./r
+  [5]

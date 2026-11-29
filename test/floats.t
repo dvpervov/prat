@@ -37,6 +37,7 @@ Running:
   >         (println (concat (str (as i8 300.7)) " " (str (as u8 -5.5)) " " (str (as i32 -3.9))))
   >         (println (concat (str (as i64 100000000000000000000.0)) " " (str (as i32 (/ 0.0 0.0)))))
   >         (println (str (as f64 7)))
+  >         (println (concat (str 25000.0) " " (str 0.00001) " " (str 0.000001) " " (str 12345678.9) " " (str 10000000000000000.0)))
   >         (if (and (< x 3) (= (as f32 0.5) 0.5)) 1 0))))
   > X
   $ prat floats.prat
@@ -51,4 +52,5 @@ Running:
   127 0 -3
   9223372036854775807 0
   7.0
+  25000.0 0.00001 1e-06 12345678.9 10000000000000000.0
   [1]
