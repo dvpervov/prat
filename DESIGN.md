@@ -51,7 +51,7 @@ Separate **decisions** from **implementation**.
 - Float literals default to `f64`, `f32` where expected. `%` is integer-only; `=` on floats follows IEEE (NaN ≠ NaN).
 - Conversions are explicit only: `(as T e)` between numeric types; the operand's type is inferred. Integer narrowing truncates; float → int saturates (NaN → 0), like Rust.
 - `(str x)` on floats prints the shortest round-trip decimal: fixed notation when the decimal exponent is in `-5 ≤ exp < 17` (whole numbers end in `.0`), exponent notation otherwise (`1e+20`, `1e-06`).
-- `(parse-f64 s)` / `(parse-i64 s)` return `option`, via C `strtod`/`strtoll`; the whole string must be consumed. Core builtins and the future std rely on C where it makes sense.
+- `(str/parse-f64 s)` / `(str/parse-i64 s)` return `option`, via C `strtod`/`strtoll`; the whole string must be consumed. Core builtins and the future std rely on C where it makes sense.
 - Integer arithmetic wraps for every width.
 - `unit` is a one-byte dummy value in C.
 
@@ -105,14 +105,18 @@ Expression-based. Illustrative syntax:
 - `at` takes any integer index and is bounds-checked. Indexing uses `at` rather than `(xs i)`, keeping one meaning for call syntax.
 - `len` works on strings, slices and `buf`. `=` and `!=` work on integers, `bool`, `unit` and `str` only.
 - `(str x)` converts integers, `bool` (`true`/`false`) and `buf` to a new string.
-- `(concat s ...)` joins strings with a single allocation.
-- `(buf/append b s)` appends a string to a `buf` (from `std/buf`).
-- Global built-ins are kept to the universal ones (`len`, `at`, `str`, `print`, `println`, `concat`, ...). Type-specific operations live in built-in `std` packages (`std/map`, `std/buf`), so they don't take names from users.
-- Strings, Go-style: `(at s i)` is a byte (`u8`), `(sub s lo hi)` a substring by byte offsets (shares bytes, bounds-checked). `(for (c s) ...)` iterates code points (`i32`), decoding UTF-8; invalid bytes yield U+FFFD. `(buf/append-rune b c)` appends a code point as UTF-8.
+- `(str/concat s ...)` joins strings with a single allocation.
+- `(str/append b s)` appends a string to a `buf`.
+- Global built-ins are kept to the universal ones: `len`, `at`, `str`, the `error` constructor, `error-as` (syntax: takes a type), operators. Everything else lives in built-in `std` packages, so it doesn't take names from users:
+  - `std/io`: `print`, `println`
+  - `std/str`: `concat`, `sub`, `append`, `append-rune`, `parse-f64`, `parse-i64` (home of `str` and `buf`)
+  - `std/map`: `get`, `put`, `del`
+  - `std/error`: `msg`, `cause`
+- Strings, Go-style: `(at s i)` is a byte (`u8`), `(str/sub s lo hi)` a substring by byte offsets (shares bytes, bounds-checked). `(for (c s) ...)` iterates code points (`i32`), decoding UTF-8; invalid bytes yield U+FFFD. `(str/append-rune b c)` appends a code point as UTF-8.
 - `(map/get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for (k v m) ...)` is told apart from a range `for` by the type of `m`. Changing a map while iterating over it is unspecified.
 - `(return)` is allowed only in functions returning `unit`.
 - Operators are calls to built-ins, all binary except `not`: `+ - * / %`, `< <= > >=`, `= !=`, `and or not`.
-- String built-ins: `print`, `println`, `len`. `=` on strings compares bytes.
+- `=` on strings compares bytes.
 - Entry point: `(defn main () i64 ...)`; its result is the exit code.
 
 ### Effects
@@ -193,7 +197,7 @@ Implemented.
 - `error`: built-in common error type, so different errors can flow through one signature (like Go's `error` interface).
   - An `error` value holds a message, an optional cause (the error it wraps), and optionally the original typed value.
   - `(error "msg")` creates one; `(error "context" cause)` wraps one: the message becomes `"context: <cause message>"`.
-  - `(error-msg e)` returns the full message; `(error-cause e)` returns `(option error)`.
+  - `(error/msg e)` returns the full message; `(error/cause e)` returns `(option error)` (from `std/error`).
   - `(error-as e parse-error)` returns `(option parse-error)`, searching the cause chain (Go's `errors.As`). Enums serve as sentinels.
   - `?` converts an error to `error` when the enclosing function returns `error`; otherwise error types must match.
   - A type converts to `error` only if declared: `(deferror parse-error render-parse-error)` names its message function, which must be pure, of type `(T) -> str`, and in the same package as the type. The message is computed when converting.
@@ -205,8 +209,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 
 - Types: integers, `f32`, `f64`, `bool`, `unit`, `str`, `buf`, slices, maps, structs, enums, `never` (internal).
 - Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `cond`, `when`, `unless`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
-- String built-ins: `print`, `println`, `len`, `str`, `concat`, `at`, `sub`; `std/buf`: `append`, `append-rune`.
-- Built-in std packages (`lib/std.ml`): `std/map` (`get`, `put`, `del`), `std/buf` (`append`, `append-rune`).
+- Built-in std packages (`lib/std.ml`): `std/io`, `std/str`, `std/map`, `std/error`.
 - Effect checking as described above.
 - Prelude (embedded in the compiler, `lib/prelude.ml`): `option`, `result`.
 - Projects and packages (see above): `lib/project.ml`, `lib/resolve.ml`, `lib/build.ml`.

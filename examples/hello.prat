@@ -1,3 +1,5 @@
+(import "std/io" (println))
+
 (defn main () i64
   (do (println "Hello, world!")
       0))

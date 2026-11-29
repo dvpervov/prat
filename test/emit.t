@@ -89,6 +89,7 @@ Unsigned comparison:
 Strings:
 
   $ cat > hello.prat <<'X'
+  > (import "std/io" (print println))
   > (defn greet ((who str)) unit ! {io} (do (print "Hello, ") (println who)))
   > (defn main () i64
   >   (do (greet "world!")
@@ -163,6 +164,7 @@ break has type never, so it fits any branch type:
 return:
 
   $ cat > ret.prat <<'X'
+  > (import "std/io" (println))
   > (defn sign ((x i64)) i64
   >   (do (if (< x 0) (return -1) (do))
   >       (if (= x 0) (return 0) (do))
@@ -228,7 +230,7 @@ Slices:
 
 Out-of-range indexing aborts:
 
-  $ printf '(defn main () i64 (do (println "before") (at (slice i64 1 2) 5)))' > oob.prat
+  $ printf '(import "std/io" (println)) (defn main () i64 (do (println "before") (at (slice i64 1 2) 5)))' > oob.prat
   $ prat oob.prat
   $ ./oob
   before
@@ -280,6 +282,8 @@ for over slices:
 str and concat:
 
   $ cat > strs.prat <<'X'
+  > (import "std/io" (println))
+  > (import "std/str" (concat))
   > (defn fact ((n i64)) i64 (if (<= n 1) 1 (* n (fact (- n 1)))))
   > (defn main () i64
   >   (do (println (concat "fact 10 = " (str (fact 10))))
@@ -301,7 +305,8 @@ str and concat:
 buf:
 
   $ cat > buf.prat <<'X'
-  > (import "std/buf" (append))
+  > (import "std/io" (println))
+  > (import "std/str" (append))
   > (defn render ((xs (slice i64))) str
   >   (let ((b (make buf)))
   >     (do (for (x xs) (do (append b (str x)) (append b " ")))
@@ -326,7 +331,8 @@ buf:
 Arguments and operands are evaluated left to right:
 
   $ cat > order.prat <<'X'
-  > (import "std/buf" (append))
+  > (import "std/io" (print println))
+  > (import "std/str" (append))
   > (defn say ((s str) (v i64)) i64 ! {io} (do (print s) v))
   > (defn minus ((a i64) (b i64)) i64 (- a b))
   > (defn main () i64

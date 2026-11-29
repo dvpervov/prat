@@ -37,6 +37,8 @@ Errors:
 Running:
 
   $ cat > opt.prat <<'X'
+  > (import "std/io" (println))
+  > (import "std/str" (concat))
   > (defn find ((xs (slice i64)) (x i64)) (option i64)
   >   (do (for (i 0 (len xs))
   >         (if (= (at xs i) x) (return (option.some i)) (do)))

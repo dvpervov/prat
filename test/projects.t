@@ -31,11 +31,13 @@ A project with the default target (main.prat, named after the directory) and pac
   > (defn shift ((p point) (dx i64)) point (point (+ (. p x) dx) (. p y)))
   > X
   $ cat > text/fmt/fmt.prat <<'X'
+  > (import "std/str" (concat))
   > (import "geo")
   > (defn point ((p geo/point)) str (concat "(" (str (. p x)) ", " (str (. p y)) ")"))
   > (defn area ((s geo/shape)) str (concat "area " (str (geo/area s))))
   > X
   $ cat > main.prat <<'X'
+  > (import "std/io" (println))
   > (import "geo")
   > (import "text/fmt")
   > (defn area () i64 42)
@@ -140,7 +142,7 @@ Multiple targets, building one by name, and project.prat errors:
   error: project.prat: project has no field target
   [1]
 
-  $ printf '(project :targets (slice target (target :name (concat "a" "b") :main "main.prat")))' > project.prat
+  $ printf '(project :targets (slice target (target :name (str 5) :main "main.prat")))' > project.prat
   $ prat build
   error: project.prat: only literal values are allowed
   [1]
@@ -302,7 +304,8 @@ std packages work in single files and projects, qualified or selected:
 
   $ cat > stdq.prat <<'X'
   > (import "std/map")
-  > (import "std/buf" :as b (append))
+  > (import "std/io" (println))
+  > (import "std/str" :as b (append))
   > (defn get ((x i64)) i64 x)
   > (defn main () i64
   >   (let ((m (make (map str i64)))

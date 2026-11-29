@@ -35,6 +35,8 @@ Type errors:
 Running:
 
   $ cat > q.prat <<'X'
+  > (import "std/io" (println))
+  > (import "std/str" (concat parse-i64))
   > (import "std/map" (get))
   > (defn parse-pos ((s str)) (result i64 str)
   >   (match (parse-i64 s)
@@ -80,9 +82,9 @@ Running:
 
 The error type:
 
-  $ printf '(defn f () unit (error-msg 1))' > a.prat
+  $ printf '(import "std/error" (msg)) (defn f () unit (msg 1))' > a.prat
   $ prat a.prat
-  error: in f: error-msg cannot be applied to (i64)
+  error: in f: error/msg cannot be applied to (i64)
   [1]
 
   $ printf '(defstruct e (x i64)) (defn f ((x error)) i64 (match (error-as x e) ((some v) 1) ((none) 0)))' > a.prat
@@ -107,7 +109,7 @@ deferror declarations:
   error: deferror: show must be a function from e to str
   [1]
 
-  $ printf '(defstruct e (x i64)) (deferror e show) (defn show ((x e)) str ! {io} (do (println "") "")) (defn main () i64 0)' > a.prat
+  $ printf '(import "std/io" (println)) (defstruct e (x i64)) (deferror e show) (defn show ((x e)) str ! {io} (do (println "") "")) (defn main () i64 0)' > a.prat
   $ prat a.prat
   error: deferror: show must be pure
   [1]
@@ -125,7 +127,10 @@ deferror declarations:
 Errors as values, end to end:
 
   $ cat > errs.prat <<'X'
+  > (import "std/io" (println))
+  > (import "std/str" (concat parse-i64))
   > (import "std/map" (get))
+  > (import "std/error" (msg cause))
   > (defenum config-error (missing (key str)) (bad-value (key str) (got str)))
   > (defn render-config-error ((e config-error)) str
   >   (match e
@@ -154,14 +159,14 @@ Errors as values, end to end:
   > (defn describe ((r (result i64 error))) str
   >   (match r
   >     ((ok p) (concat "port " (str p)))
-  >     ((err e) (concat (error-msg e) " [" (kind e) "]"))))
+  >     ((err e) (concat (msg e) " [" (kind e) "]"))))
   > (defn main () i64
   >   (println (describe (start (map str str ("port" "8080")))))
   >   (println (describe (start (map str str))))
   >   (println (describe (start (map str str ("port" "x")))))
   >   (println (describe (result.err (error "plain"))))
-  >   (println (match (error-cause (error "outer" (error "inner"))) ((some c) (error-msg c)) ((none) "no cause")))
-  >   (println (match (error-cause (error "alone")) ((some c) (error-msg c)) ((none) "no cause")))
+  >   (println (match (cause (error "outer" (error "inner"))) ((some c) (msg c)) ((none) "no cause")))
+  >   (println (match (cause (error "alone")) ((some c) (msg c)) ((none) "no cause")))
   >   0)
   > X
   $ prat errs.prat

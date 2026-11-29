@@ -37,6 +37,7 @@ cond without else, when and unless are unit:
 Running:
 
   $ cat > sugar.prat <<'X'
+  > (import "std/io" (print println))
   > (defn classify ((x i64)) str
   >   (cond ((< x 0) "negative")
   >         ((= x 0) "zero")

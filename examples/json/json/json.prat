@@ -1,5 +1,5 @@
 (import "std/map" (put))
-(import "std/buf" (append append-rune))
+(import "std/str" (append append-rune concat sub parse-f64))
 
 (export (value ..) (parse-error ..) parse render)
 

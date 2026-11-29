@@ -5,17 +5,17 @@ Errors:
   error: in f: cannot write to a str: strings are immutable
   [1]
 
-  $ printf '(import "std/buf" (append append-rune)) (defn f ((b buf)) unit ! {mut} (append-rune b "x"))' > a.prat
+  $ printf '(import "std/str" (append-rune)) (defn f ((b buf)) unit ! {mut} (append-rune b "x"))' > a.prat
   $ prat a.prat
-  error: in f: buf/append-rune cannot be applied to (buf str)
+  error: in f: str/append-rune cannot be applied to (buf str)
   [1]
 
-  $ printf '(defn f ((s str)) str (sub s true 2))' > a.prat
+  $ printf '(import "std/str" (sub)) (defn f ((s str)) str (sub s true 2))' > a.prat
   $ prat a.prat
-  error: in f: sub cannot be applied to (str bool i64)
+  error: in f: str/sub cannot be applied to (str bool i64)
   [1]
 
-  $ printf '(import "std/buf" (append append-rune)) (defn f ((b buf)) unit ! {mut} (append-rune b 2147483648))' > a.prat
+  $ printf '(import "std/str" (append-rune)) (defn f ((b buf)) unit ! {mut} (append-rune b 2147483648))' > a.prat
   $ prat a.prat
   error: in f: 2147483648 does not fit i32
   [1]
@@ -23,7 +23,8 @@ Errors:
 Bytes, substrings and code points:
 
   $ cat > utf8.prat <<'X'
-  > (import "std/buf" (append-rune))
+  > (import "std/io" (print println))
+  > (import "std/str" (concat sub append-rune))
   > (defn count-runes ((s str)) i64
   >   (do (var n 0) (for (c s) (set n (+ n 1))) n))
   > (defn main () i64
@@ -57,14 +58,14 @@ Bytes, substrings and code points:
 
 Invalid UTF-8 decodes to U+FFFD, one byte at a time:
 
-  $ printf '(defn main () i64 (do (for (c "a\377\303b") (do (print (str c)) (print " "))) (println "") 0))' > bad.prat
+  $ printf '(import "std/io" (print println)) (defn main () i64 (do (for (c "a\377\303b") (do (print (str c)) (print " "))) (println "") 0))' > bad.prat
   $ prat bad.prat
   $ ./bad
   97 65533 65533 98 
 
 Out-of-range substrings exit with 2:
 
-  $ printf '(defn main () i64 (len (sub "abc" 2 5)))' > subo.prat
+  $ printf '(import "std/str" (sub)) (defn main () i64 (len (sub "abc" 2 5)))' > subo.prat
   $ prat subo.prat
   $ ./subo
   substring [2, 5) out of range for length 3
@@ -73,6 +74,8 @@ Out-of-range substrings exit with 2:
 Parsing numbers:
 
   $ cat > nums.prat <<'X'
+  > (import "std/io" (println))
+  > (import "std/str" (concat parse-f64 parse-i64))
   > (defn f ((s str)) str (match (parse-f64 s) ((some v) (str v)) ((none) "none")))
   > (defn i ((s str)) str (match (parse-i64 s) ((some v) (str v)) ((none) "none")))
   > (defn main () i64

@@ -107,6 +107,8 @@ Use errors:
 Running:
 
   $ cat > points.prat <<'X'
+  > (import "std/io" (println))
+  > (import "std/str" (concat))
   > (defstruct point (x i64) (y i64))
   > (defstruct rect (min point) (max point) (tags (slice str)))
   > (defn area ((r rect)) i64

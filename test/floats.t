@@ -23,6 +23,8 @@ Errors:
 Running:
 
   $ cat > floats.prat <<'X'
+  > (import "std/io" (println))
+  > (import "std/str" (concat))
   > (defn area ((r f64)) f64 (* 3.14159 (* r r)))
   > (defn main () i64
   >   (let ((x 2.5)

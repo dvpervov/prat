@@ -104,6 +104,8 @@ Match errors:
 Running:
 
   $ cat > shapes.prat <<'X'
+  > (import "std/io" (println))
+  > (import "std/str" (concat))
   > (defenum shape
   >   (circle (r i64))
   >   (rect (w i64) (h i64))

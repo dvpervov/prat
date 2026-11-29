@@ -129,9 +129,9 @@ Integer types:
 
 Strings:
 
-  $ printf '(defn f () unit (print 1))' > a.prat
+  $ printf '(import "std/io" (print)) (defn f () unit (print 1))' > a.prat
   $ prat a.prat
-  error: in f: print cannot be applied to (i64)
+  error: in f: io/print cannot be applied to (i64)
   [1]
 
   $ printf '(defn f () bool (= "a" 1))' > a.prat
@@ -269,9 +269,9 @@ One namespace for functions and variables:
   error: in f: g is already defined as a function
   [1]
 
-  $ printf '(defn f () unit (do (var print 1)))' > a.prat
+  $ printf '(defn f () unit (do (var at 1)))' > a.prat
   $ prat a.prat
-  error: in f: print is a built-in
+  error: in f: at is a built-in
   [1]
 
 Slices:
@@ -347,9 +347,9 @@ str and concat:
   error: in f: str cannot be applied to ((slice i64))
   [1]
 
-  $ printf '(defn f () str (concat "a" 1))' > a.prat
+  $ printf '(import "std/str" (concat)) (defn f () str (concat "a" 1))' > a.prat
   $ prat a.prat
-  error: in f: concat cannot be applied to (str i64)
+  error: in f: str/concat cannot be applied to (str i64)
   [1]
 
 buf:
@@ -364,9 +364,9 @@ buf:
   error: in f: make buf takes no length
   [1]
 
-  $ printf '(import "std/buf" (append append-rune)) (defn f ((s str)) unit (append s "x"))' > a.prat
+  $ printf '(import "std/str" (append)) (defn f ((s str)) unit (append s "x"))' > a.prat
   $ prat a.prat
-  error: in f: buf/append cannot be applied to (str str)
+  error: in f: str/append cannot be applied to (str str)
   [1]
 
   $ printf '(defn f ((a buf) (b buf)) bool (= a b))' > a.prat

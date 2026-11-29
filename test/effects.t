@@ -1,13 +1,13 @@
 Built-ins have effects:
 
-  $ printf '(defn f () unit (println "x")) (defn main () i64 0)' > a.prat
+  $ printf '(import "std/io" (println)) (defn f () unit (println "x")) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: in f: calling println requires effect io, which is not declared
+  error: in f: calling io/println requires effect io, which is not declared
   [1]
 
 Effects propagate through declared signatures:
 
-  $ printf '(defn f () unit ! {io} (println "x")) (defn g () unit (f)) (defn main () i64 0)' > a.prat
+  $ printf '(import "std/io" (println)) (defn f () unit ! {io} (println "x")) (defn g () unit (f)) (defn main () i64 0)' > a.prat
   $ prat a.prat
   error: in g: calling f requires effect io, which is not declared
   [1]
@@ -34,6 +34,7 @@ An extern without declared effects may do anything, so only main may call it:
 Main may use any effect without declaring it, and unused declarations warn:
 
   $ cat > warn.prat <<'X'
+  > (import "std/io" (println))
   > (defn f () i64 ! {io mut db} 1)
   > (defn main () i64 (do (println "hi") (f)))
   > X
@@ -83,7 +84,7 @@ An alias of a fresh slice does not count as fresh either:
 
 Appending to a buf is mut unless the buf is fresh:
 
-  $ printf '(import "std/buf" (append append-rune)) (defn f ((b buf)) unit (append b "x")) (defn main () i64 0)' > a.prat
+  $ printf '(import "std/str" (append)) (defn f ((b buf)) unit (append b "x")) (defn main () i64 0)' > a.prat
   $ prat a.prat
   error: in f: appending to a buf requires effect mut, which is not declared
   [1]

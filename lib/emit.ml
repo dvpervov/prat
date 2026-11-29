@@ -118,7 +118,7 @@ let c_map_new kt vt =
   Printf.sprintf "prat_rt_map_new(%d, sizeof(%s), sizeof(%s))" (if kt = TStr then 1 else 0) (c_ty kt) (c_ty vt)
 
 let needs_temps f args =
-  not (List.mem f [ "and"; "or"; "std/map/get"; "std/map/put"; "std/map/del"; "sub" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
+  not (List.mem f [ "and"; "or"; "std/map/get"; "std/map/put"; "std/map/del"; "std/str/sub" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
 
 let rec c_expr c_fn e =
   match e.desc with
@@ -251,8 +251,8 @@ let rec c_expr c_fn e =
       in
       Printf.sprintf "({ prat_map prat_mp = %s; %s prat_k; %s prat_val; %sprat_mp; })" (c_map_new kt vt)
         (c_ty kt) (c_ty vt) (String.concat "" puts)
-  | Call (("parse-f64" | "parse-i64") as f, [ s ]) ->
-      let ct, fn = if f = "parse-f64" then ("double", "prat_rt_parse_f64") else ("int64_t", "prat_rt_parse_i64") in
+  | Call (("std/str/parse-f64" | "std/str/parse-i64") as f, [ s ]) ->
+      let ct, fn = if f = "std/str/parse-f64" then ("double", "prat_rt_parse_f64") else ("int64_t", "prat_rt_parse_i64") in
       Printf.sprintf
         "({ %s prat_n; %s prat_o; if (%s(%s, &prat_n)) { prat_o.tag = %d; prat_o.u.%s.%s = prat_n; } else { prat_o.tag = %d; } prat_o; })"
         ct (c_ty e.ty) fn (c_expr c_fn s) (tag_of "option" "some") (c_variant "some") (c_field "value")
@@ -274,11 +274,11 @@ let rec c_expr c_fn e =
       Printf.sprintf
         "({ prat_str prat_s = %s; int64_t prat_k = 0; while (prat_k < prat_s.len) { int32_t %s = prat_rt_decode(prat_s, &prat_k); %s; } (prat_unit)0; })"
         (c_expr c_fn xs) (c_var x) (c_expr c_fn body)
-  | Call ("sub", [ s; lo; hi ]) ->
+  | Call ("std/str/sub", [ s; lo; hi ]) ->
       Printf.sprintf
         "({ prat_str prat_s = %s; int64_t prat_lo = %s; int64_t prat_hi = %s; if (prat_lo < 0 || prat_hi < prat_lo || prat_hi > prat_s.len) prat_rt_bad_sub(prat_lo, prat_hi, prat_s.len); (prat_str){prat_s.ptr + prat_lo, prat_hi - prat_lo}; })"
         (c_expr c_fn s) (c_expr c_fn lo) (c_expr c_fn hi)
-  | Call ("std/buf/append-rune", [ b; c ]) ->
+  | Call ("std/str/append-rune", [ b; c ]) ->
       Printf.sprintf "prat_rt_buf_append_rune(%s, %s)" (c_expr c_fn b) (c_expr c_fn c)
   | ForEach (x, xs, body) ->
       Printf.sprintf
@@ -325,7 +325,7 @@ let rec c_expr c_fn e =
       | TFloat _ -> Printf.sprintf "prat_rt_str_f64(%s)" (c_expr c_fn a)
       | TBuf -> Printf.sprintf "prat_rt_buf_str(%s)" (c_expr c_fn a)
       | _ -> c_expr c_fn a)
-  | Call ("concat", parts) ->
+  | Call ("std/str/concat", parts) ->
       let n = List.length parts in
       let sets = List.mapi (fun i x -> Printf.sprintf "prat_c[%d] = %s; " i (c_expr c_fn x)) parts in
       Printf.sprintf "({ prat_str prat_c[%d]; %sprat_rt_concat(%d, prat_c); })" (max n 1)
@@ -333,8 +333,8 @@ let rec c_expr c_fn e =
   | Call ("error", [ s ]) -> Printf.sprintf "prat_rt_error_new(%s, NULL, 0, NULL)" (c_expr c_fn s)
   | Call ("error", [ s; c ]) ->
       Printf.sprintf "prat_rt_error_new(%s, %s, 0, NULL)" (c_expr c_fn s) (c_expr c_fn c)
-  | Call ("error-msg", [ x ]) -> Printf.sprintf "(%s)->msg" (c_expr c_fn x)
-  | Call ("error-cause", [ x ]) ->
+  | Call ("std/error/msg", [ x ]) -> Printf.sprintf "(%s)->msg" (c_expr c_fn x)
+  | Call ("std/error/cause", [ x ]) ->
       Printf.sprintf
         "({ prat_error prat_p = %s; %s prat_o; if (prat_p->cause) { prat_o.tag = %d; prat_o.u.%s.%s = prat_p->cause; } else { prat_o.tag = %d; } prat_o; })"
         (c_expr c_fn x) (c_ty e.ty) (tag_of "option" "some") (c_variant "some") (c_field "value")
@@ -346,12 +346,12 @@ let rec c_expr c_fn e =
         (c_expr c_fn x) (c_ty e.ty) (tag_of "option" "none") (List.assoc (fst t) !error_ids)
         (tag_of "option" "some") (c_variant "some") (c_field "value") (c_ty (snd t))
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
-  | Call ("print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
-  | Call ("println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)
+  | Call ("std/io/print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
+  | Call ("std/io/println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)
   | Call ("len", [ a ]) when a.ty = TBuf || (match a.ty with TMap _ -> true | _ -> false) ->
       Printf.sprintf "(%s)->len" (c_expr c_fn a)
   | Call ("len", [ a ]) -> Printf.sprintf "(%s).len" (c_expr c_fn a)
-  | Call ("std/buf/append", [ b; s ]) ->
+  | Call ("std/str/append", [ b; s ]) ->
       Printf.sprintf "prat_rt_buf_append(%s, %s)" (c_expr c_fn b) (c_expr c_fn s)
   | Call ("=", [ a; b ]) when a.ty = TStr ->
       Printf.sprintf "prat_rt_str_eq(%s, %s)" (c_expr c_fn a) (c_expr c_fn b)
