@@ -5,7 +5,7 @@
 
   $ printf '(defn f ((x u7)) i64 x)' > a.prat
   $ prat a.prat
-  error: unknown type: u7
+  error: in f: unknown type: u7
   [1]
 
   $ printf '(defn f ((x i64)) i64 (if x 1))' > a.prat
@@ -40,7 +40,7 @@
 
   $ printf '(defn f () u128 1)' > a.prat
   $ prat a.prat
-  error: unknown type: u128
+  error: in f: unknown type: u128
   [1]
 
   $ printf '(defn f () unit (do (var x)))' > a.prat

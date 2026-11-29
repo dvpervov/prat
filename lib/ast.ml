@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf
+type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TStruct of string
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -25,6 +25,9 @@ type expr =
   | ForEach of string * expr * expr
   | SliceLit of ty * expr list
   | Make of ty * expr option
+  | Construct of string * (string * expr) list
+  | Field of expr * string
+  | SetField of expr * string * expr
 
 type decl =
   | Defn of {
@@ -40,11 +43,13 @@ type decl =
       ret : ty;
       effects : effect list option;
     }
+  | Struct of { name : string; fields : (string * ty) list }
 
 exception Error of string
 
 let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
 let show = Sexp.to_string
+let is_keyword s = String.length s > 1 && s.[0] = ':'
 
 let rec ty_of_sexp : Sexp.t -> ty = function
   | Sym ("i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" as t) ->
@@ -54,6 +59,7 @@ let rec ty_of_sexp : Sexp.t -> ty = function
   | Sym "str" -> TStr
   | Sym "buf" -> TBuf
   | List [ Sym "slice"; t ] -> TSlice (ty_of_sexp t)
+  | Sym name when not (is_keyword name) -> TStruct name
   | s -> error "unknown type: %s" (show s)
 
 let param_of_sexp : Sexp.t -> string * ty = function
@@ -77,6 +83,7 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | Str s -> Str s
   | Sym "true" -> Bool true
   | Sym "false" -> Bool false
+  | Sym x when is_keyword x -> error "unexpected keyword %s" x
   | Sym x -> Var x
   | List [ Sym "if"; c; a; b ] -> If (expr_of_sexp c, expr_of_sexp a, expr_of_sexp b)
   | List (Sym "if" :: _) as s -> error "bad if: %s" (show s)
@@ -91,7 +98,11 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List [ Sym "set"; Sym x; e ] -> Set (x, expr_of_sexp e)
   | List [ Sym "set"; List [ Sym "at"; xs; i ]; e ] ->
       SetAt (expr_of_sexp xs, expr_of_sexp i, expr_of_sexp e)
+  | List [ Sym "set"; List [ Sym "."; e; Sym f ]; v ] when not (is_keyword f) ->
+      SetField (expr_of_sexp e, f, expr_of_sexp v)
   | List (Sym "set" :: _) as s -> error "bad set: %s" (show s)
+  | List [ Sym "."; e; Sym f ] when not (is_keyword f) -> Field (expr_of_sexp e, f)
+  | List (Sym "." :: _) as s -> error "bad field access: %s" (show s)
   | List [ Sym "while"; c; body ] -> While (expr_of_sexp c, expr_of_sexp body)
   | List (Sym "while" :: _) as s -> error "bad while: %s" (show s)
   | List [ Sym "for"; List [ Sym i; lo; hi ]; body ] ->
@@ -111,6 +122,15 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List [ Sym "return"; e ] -> Return (Some (expr_of_sexp e))
   | List (Sym "return" :: _) as s -> error "bad return: %s" (show s)
   | List (Sym "as" :: _) as s -> error "bad as: %s" (show s)
+  | List (Sym f :: args) as s
+    when List.exists (function Sexp.Sym k -> is_keyword k | _ -> false) args ->
+      let rec pairs = function
+        | [] -> []
+        | Sexp.Sym k :: e :: rest when is_keyword k ->
+            (String.sub k 1 (String.length k - 1), expr_of_sexp e) :: pairs rest
+        | _ -> error "bad named construction: %s" (show s)
+      in
+      Construct (f, pairs args)
   | List (Sym f :: args) -> Call (f, List.map expr_of_sexp args)
   | s -> error "bad expression: %s" (show s)
 
@@ -139,6 +159,12 @@ let decl_of_sexp (s : Sexp.t) : decl =
       match signature_of_sexp rest with
       | name, params, ret, effects, [] -> Extern { name; params; ret; effects }
       | _ -> error "bad extern: %s" (show s))
+  | List (Sym "defstruct" :: Sym name :: fields) ->
+      let field = function
+        | Sexp.List [ Sym f; t ] when not (is_keyword f) -> (f, ty_of_sexp t)
+        | f -> error "bad field: %s" (show f)
+      in
+      Struct { name; fields = List.map field fields }
   | _ -> error "bad top-level form: %s" (show s)
 
 let of_sexp (forms : Sexp.t list) : decl list = List.map decl_of_sexp forms

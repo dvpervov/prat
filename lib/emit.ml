@@ -29,6 +29,7 @@ let rec mangle = function
   | TStr -> "str"
   | TSlice t -> "slice_" ^ mangle t
   | TBuf -> "buf"
+  | TStruct n -> "s_" ^ escape n
 
 let c_ty = function
   | TInt { signed; bits } -> (if signed then "int" else "uint") ^ string_of_int bits ^ "_t"
@@ -37,11 +38,13 @@ let c_ty = function
   | TStr -> "prat_str"
   | TSlice _ as t -> "prat_" ^ mangle t
   | TBuf -> "prat_buf"
+  | TStruct _ as t -> "prat_" ^ mangle t
 
 let elem_ty = function TSlice t -> t | _ -> assert false
 
 let c_uwork = function TInt { bits = 64; _ } -> "uint64_t" | _ -> "uint32_t"
 let c_var x = "v_" ^ escape x
+let c_field f = "f_" ^ escape f
 
 let c_int n ty =
   let lit = if n = Int64.min_int then "INT64_MIN" else Printf.sprintf "INT64_C(%Ld)" n in
@@ -91,6 +94,15 @@ let rec c_expr c_fn e =
       let args = List.map arg args in
       Printf.sprintf "({ %s%s; })" (Buffer.contents decls) (c_expr c_fn { e with desc = Call (f, args) })
   | Temp n -> Printf.sprintf "prat_t%d" n
+  | Construct fields ->
+      let sets =
+        List.map (fun (f, x) -> Printf.sprintf "prat_v.%s = %s; " (c_field f) (c_expr c_fn x)) fields
+      in
+      Printf.sprintf "({ %s prat_v; %sprat_v; })" (c_ty e.ty) (String.concat "" sets)
+  | Field (x, f) -> Printf.sprintf "(%s).%s" (c_expr c_fn x) (c_field f)
+  | SetField (x, path, v) ->
+      Printf.sprintf "(%s.%s = %s, (prat_unit)0)" (c_var x)
+        (String.concat "." (List.map c_field path)) (c_expr c_fn v)
   | Int n -> c_int n e.ty
   | As x -> Printf.sprintf "((%s)%s)" (c_ty e.ty) (c_expr c_fn x)
   | Bool b -> if b then "true" else "false"
@@ -279,6 +291,17 @@ let decl_slice_types acc = function
   | Defn { params; ret; body; _ } ->
       expr_slice_types (List.fold_left slice_types acc (ret :: List.map snd params)) body
   | Extern { params; ret; _ } -> List.fold_left slice_types acc (ret :: List.map snd params)
+  | Struct { fields; _ } -> List.fold_left slice_types acc (List.map snd fields)
+
+let struct_defs decls =
+  let structs = List.filter_map (function Struct { name; fields } -> Some (name, fields) | _ -> None) decls in
+  let rec visit done_ (name, fields) =
+    if List.mem_assoc name done_ then done_
+    else
+      let deps = List.filter_map (function _, TStruct n -> Some (n, List.assoc n structs) | _ -> None) fields in
+      (name, fields) :: List.fold_left visit done_ deps
+  in
+  List.rev (List.fold_left visit [] structs)
 
 let rec depth = function TSlice t -> 1 + depth t | _ -> 0
 
@@ -288,13 +311,14 @@ let c_params = function
 
 let program decls =
   let externs =
-    List.filter_map (function Extern { name; _ } -> Some name | Defn _ -> None) decls
+    List.filter_map (function Extern { name; _ } -> Some name | Defn _ | Struct _ -> None) decls
   in
   List.iter (fun n -> if not (is_c_ident n) then error "extern %s is not a valid C name" n) externs;
   let c_fn f = if List.mem f externs then f else "prat_" ^ escape f in
   let header = function
     | Defn { name; params; ret; _ } | Extern { name; params; ret; _ } ->
-        Printf.sprintf "%s %s(%s)" (c_ty ret) (c_fn name) (c_params params)
+        Some (Printf.sprintf "%s %s(%s)" (c_ty ret) (c_fn name) (c_params params))
+    | Struct _ -> None
   in
   let has_main =
     List.exists
@@ -304,17 +328,26 @@ let program decls =
   if not has_main then error "missing (defn main () i64 ...)";
   let b = Buffer.create 1024 in
   Buffer.add_string b prelude;
+  let defs = struct_defs decls in
+  List.iter
+    (fun (n, _) -> let t = c_ty (TStruct n) in Printf.bprintf b "typedef struct %s %s;\n" t t)
+    defs;
   List.fold_left decl_slice_types [] decls
   |> List.sort (fun a b -> compare (depth a) (depth b))
   |> List.iter (fun t ->
          Printf.bprintf b "typedef struct { %s *ptr; int64_t len; } %s;\n" (c_ty (elem_ty t)) (c_ty t));
+  List.iter
+    (fun (n, fields) ->
+      Printf.bprintf b "struct %s {%s };\n" (c_ty (TStruct n))
+        (String.concat "" (List.map (fun (f, t) -> Printf.sprintf " %s %s;" (c_ty t) (c_field f)) fields)))
+    defs;
   Buffer.add_string b "\n";
-  List.iter (fun d -> Printf.bprintf b "%s;\n" (header d)) decls;
+  List.iter (fun d -> Option.iter (Printf.bprintf b "%s;\n") (header d)) decls;
   List.iter
     (function
       | Defn { body; _ } as d ->
-          Printf.bprintf b "\n%s {\n  return %s;\n}\n" (header d) (c_expr c_fn body)
-      | Extern _ -> ())
+          Printf.bprintf b "\n%s {\n  return %s;\n}\n" (Option.get (header d)) (c_expr c_fn body)
+      | Extern _ | Struct _ -> ())
     decls;
   Buffer.add_string b "\nint main(void) {\n  GC_INIT();\n  return (int)prat_main();\n}\n";
   Buffer.contents b

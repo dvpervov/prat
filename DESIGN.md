@@ -67,8 +67,15 @@ Expression-based. Illustrative syntax:
 (do e1 ... en)
 (return e)  (return)
 (new T e)  (make (slice T) n)  (make buf)  (slice T e ...)
-(. s field)  (at xs i)  (set (at xs i) v)
+(. s field)  (at xs i)  (set (at xs i) v)  (set (. s field) v)
+(defstruct point (x i64) (y i64))
+(point 1 2)  (point :y 2 :x 1)
 ```
+
+- Structs are named, nominal value types: passing or assigning copies them.
+- Construction is positional or named with keywords (all fields required, any order, evaluated as written). Symbols starting with `:` are keywords and cannot be names.
+- Field writes need a path rooted at a `var`: `(set (. (. r max) x) 5)`. They are local writes, not `mut`.
+- `defstruct` defines a named struct; `(struct ...)` is reserved for anonymous struct types.
 
 - One namespace for functions and variables: a parameter, `let`, `var` or `for` name may not be a function or built-in name.
 
@@ -111,8 +118,8 @@ Expression-based. Illustrative syntax:
 
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
 
-- Types: integers, `bool`, `unit`, `str`, `buf`, slices, `never` (internal).
-- Forms: `defn`, `extern`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
+- Types: integers, `bool`, `unit`, `str`, `buf`, slices, structs, `never` (internal).
+- Forms: `defn`, `extern`, `defstruct`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
 - String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`.
 - Effect checking as described above.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
@@ -125,5 +132,6 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Minimal meta API; meta code purity and capabilities (e.g. restricted file reads).
 - Static ↔ meta value mapping (for testing bodies against specs).
 - Dependencies (Go-style).
-- Concrete syntax details (`match`, struct and sum type declarations).
+- Concrete syntax details (`match`, sum type declarations).
+- Structs: recursive structs (need pointers), equality, default field values, writing a field of a slice element.
 - Zero `buf` values (e.g. inside `(make (slice buf) n)`) are null references.
