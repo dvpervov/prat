@@ -125,3 +125,37 @@ var and set:
   $ prat var.prat
   $ ./var
   [46]
+
+while, break, continue (sum of odd numbers up to 10):
+
+  $ cat > loop.prat <<'X'
+  > (defn main () i64
+  >   (do (var i 0)
+  >       (var sum 0)
+  >       (while true
+  >         (do (set i (+ i 1))
+  >             (if (> i 10) (break) (do))
+  >             (if (= (% i 2) 0) (continue) (do))
+  >             (set sum (+ sum i))))
+  >       sum))
+  > X
+  $ prat loop.prat
+  $ ./loop
+  [25]
+
+break has type never, so it fits any branch type:
+
+  $ cat > never.prat <<'X'
+  > (defn main () i64
+  >   (do (var i 0)
+  >       (var n 0)
+  >       (while true
+  >         (do (set i (+ i 1))
+  >             (let ((s (if (> i 3) (break) "abc"))
+  >                   (k (if (< i 100) 2 (continue))))
+  >               (set n (+ n (+ k (len s)))))))
+  >       n))
+  > X
+  $ prat never.prat
+  $ ./never
+  [15]

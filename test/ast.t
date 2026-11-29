@@ -52,3 +52,13 @@
   $ prat a.prat
   error: bad set: (set x)
   [1]
+
+  $ printf '(defn f () unit (while true))' > a.prat
+  $ prat a.prat
+  error: bad while: (while true)
+  [1]
+
+  $ printf '(defn f () unit (while true (break 1)))' > a.prat
+  $ prat a.prat
+  error: bad break: (break 1)
+  [1]

@@ -27,6 +27,7 @@ let c_ty = function
   | TBool -> "bool"
   | TUnit -> "prat_unit"
   | TStr -> "prat_str"
+  | TNever -> "prat_unit"
 
 let c_uwork = function TInt { bits = 64; _ } -> "uint64_t" | _ -> "uint32_t"
 let c_var x = "v_" ^ escape x
@@ -64,8 +65,16 @@ let rec c_expr c_fn e =
   | Bool b -> if b then "true" else "false"
   | Str s -> c_str s
   | Var x -> c_var x
+  | If (c, a, b) when (a.ty = TNever) <> (b.ty = TNever) ->
+      let branch x = if x.ty = TNever then c_expr c_fn x else "prat_tmp = " ^ c_expr c_fn x in
+      Printf.sprintf "({ %s prat_tmp; if (%s) { %s; } else { %s; } prat_tmp; })" (c_ty e.ty)
+        (c_expr c_fn c) (branch a) (branch b)
   | If (c, a, b) ->
       Printf.sprintf "(%s ? %s : %s)" (c_expr c_fn c) (c_expr c_fn a) (c_expr c_fn b)
+  | While (c, body) ->
+      Printf.sprintf "({ while (%s) { %s; } (prat_unit)0; })" (c_expr c_fn c) (c_expr c_fn body)
+  | Break -> "({ break; (prat_unit)0; })"
+  | Continue -> "({ continue; (prat_unit)0; })"
   | Let (bindings, body) ->
       let decl (x, e) = Printf.sprintf "%s %s = %s; " (c_ty e.ty) (c_var x) (c_expr c_fn e) in
       Printf.sprintf "({ %s%s; })" (String.concat "" (List.map decl bindings)) (c_expr c_fn body)

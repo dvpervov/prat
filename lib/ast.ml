@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr
+type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -16,6 +16,9 @@ type expr =
   | As of ty * expr
   | VarDecl of string * ty option * expr
   | Set of string * expr
+  | While of expr * expr
+  | Break
+  | Continue
 
 type decl =
   | Defn of {
@@ -79,6 +82,12 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "var" :: _) as s -> error "bad var: %s" (show s)
   | List [ Sym "set"; Sym x; e ] -> Set (x, expr_of_sexp e)
   | List (Sym "set" :: _) as s -> error "bad set: %s" (show s)
+  | List [ Sym "while"; c; body ] -> While (expr_of_sexp c, expr_of_sexp body)
+  | List (Sym "while" :: _) as s -> error "bad while: %s" (show s)
+  | List [ Sym "break" ] -> Break
+  | List (Sym "break" :: _) as s -> error "bad break: %s" (show s)
+  | List [ Sym "continue" ] -> Continue
+  | List (Sym "continue" :: _) as s -> error "bad continue: %s" (show s)
   | List (Sym "as" :: _) as s -> error "bad as: %s" (show s)
   | List (Sym f :: args) -> Call (f, List.map expr_of_sexp args)
   | s -> error "bad expression: %s" (show s)

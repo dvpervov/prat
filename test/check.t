@@ -185,3 +185,25 @@ var and set:
   $ prat a.prat
   error: in f: unknown variable x
   [1]
+
+while, break, continue:
+
+  $ printf '(defn f () unit (while 1 (do)))' > a.prat
+  $ prat a.prat
+  error: in f: while condition has type i64, expected bool
+  [1]
+
+  $ printf '(defn f () unit (break))' > a.prat
+  $ prat a.prat
+  error: in f: break outside of a loop
+  [1]
+
+  $ printf '(defn f () unit (do (while true (do)) (continue)))' > a.prat
+  $ prat a.prat
+  error: in f: continue outside of a loop
+  [1]
+
+  $ printf '(defn f () i64 (while true (do)))' > a.prat
+  $ prat a.prat
+  error: in f: body has type unit, declared i64
+  [1]

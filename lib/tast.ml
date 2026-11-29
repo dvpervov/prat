@@ -12,6 +12,9 @@ and desc =
   | As of expr
   | VarDecl of string * expr
   | Set of string * expr
+  | While of expr * expr
+  | Break
+  | Continue
 
 type decl =
   | Defn of {

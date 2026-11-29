@@ -9,6 +9,7 @@ let show_ty = function
   | TBool -> "bool"
   | TUnit -> "unit"
   | TStr -> "str"
+  | TNever -> "never"
 let show_tys ts = "(" ^ String.concat " " (List.map show_ty ts) ^ ")"
 
 let arith = [ "+"; "-"; "*"; "/"; "%" ]
@@ -42,8 +43,23 @@ let fits n = function
       Int64.compare n 0L >= 0 && Int64.compare n (Int64.shift_left 1L bits) < 0
   | _ -> false
 
+let conforms actual expected = actual = expected || actual = TNever
+let loop_depth = ref 0
+
 let rec infer sigs env (e : expr) : Tast.expr =
   match e with
+  | While (c, body) ->
+      let c = infer sigs env c in
+      if c.ty <> TBool then error "while condition has type %s, expected bool" (show_ty c.ty);
+      incr loop_depth;
+      let body = Fun.protect ~finally:(fun () -> decr loop_depth) (fun () -> infer sigs env body) in
+      mk (Tast.While (c, body)) TUnit
+  | Break ->
+      if !loop_depth = 0 then error "break outside of a loop";
+      mk Tast.Break TNever
+  | Continue ->
+      if !loop_depth = 0 then error "continue outside of a loop";
+      mk Tast.Continue TNever
   | Int n -> mk (Tast.Int n) i64
   | Bool b -> mk (Tast.Bool b) TBool
   | Str s -> mk (Tast.Str s) TStr
@@ -58,7 +74,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
       | Some (_, false) -> error "cannot set %s: it is not a var" x
       | Some (t, true) ->
           let e = check sigs env e t in
-          if e.ty <> t then error "%s has type %s, but is set to %s" x (show_ty t) (show_ty e.ty);
+          if not (conforms e.ty t) then error "%s has type %s, but is set to %s" x (show_ty t) (show_ty e.ty);
           mk (Tast.Set (x, e)) TUnit)
   | If (c, a, b) ->
       let a, b = pair sigs env a b in
@@ -88,7 +104,8 @@ let rec infer sigs env (e : expr) : Tast.expr =
             else List.map (infer sigs env) args
           in
           let ts = List.map (fun (a : Tast.expr) -> a.ty) args in
-          if ts <> params then error "%s expects %s, got %s" f (show_tys params) (show_tys ts);
+          if not (List.length ts = List.length params && List.for_all2 conforms ts params) then
+            error "%s expects %s, got %s" f (show_tys params) (show_tys ts);
           call f args ret)
 
 and check sigs env (e : expr) (expected : ty) : Tast.expr =
@@ -110,8 +127,9 @@ and check sigs env (e : expr) (expected : ty) : Tast.expr =
 and if_ sigs env c (a : Tast.expr) (b : Tast.expr) =
   let c = infer sigs env c in
   if c.ty <> TBool then error "if condition has type %s, expected bool" (show_ty c.ty);
-  if a.ty <> b.ty then error "if branches have types %s and %s" (show_ty a.ty) (show_ty b.ty);
-  mk (Tast.If (c, a, b)) a.ty
+  if not (conforms a.ty b.ty || conforms b.ty a.ty) then
+    error "if branches have types %s and %s" (show_ty a.ty) (show_ty b.ty);
+  mk (Tast.If (c, a, b)) (if a.ty = TNever then b.ty else a.ty)
 
 and binding sigs env x ann e : Tast.expr =
   if List.mem_assoc x env then error "%s is already defined" x;
@@ -119,7 +137,7 @@ and binding sigs env x ann e : Tast.expr =
   | None -> infer sigs env e
   | Some a ->
       let e = check sigs env e a in
-      if a <> e.ty then error "%s is declared %s, but has type %s" x (show_ty a) (show_ty e.ty);
+      if not (conforms e.ty a) then error "%s is declared %s, but has type %s" x (show_ty a) (show_ty e.ty);
       e
 
 and bind_all sigs env bindings =
@@ -201,6 +219,8 @@ let rec calls (e : Tast.expr) =
   | Let (bindings, body) -> List.concat_map (fun (_, e) -> calls e) bindings @ calls body
   | Do es -> List.concat_map calls es
   | As e | VarDecl (_, e) | Set (_, e) -> calls e
+  | While (c, body) -> calls c @ calls body
+  | Break | Continue -> []
 
 let check_effects decls warn name effects body =
   let declared = atoms effects in
@@ -235,7 +255,7 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
         try check sigs (List.map (fun (x, t) -> (x, (t, false))) params) body ret
         with Error msg -> error "in %s: %s" name msg
       in
-      if body.ty <> ret then
+      if not (conforms body.ty ret) then
         error "in %s: body has type %s, declared %s" name (show_ty body.ty) (show_ty ret);
       if name <> "main" then check_effects decls warn name effects body;
       Tast.Defn { name; params; ret; effects; body }
