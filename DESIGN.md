@@ -45,7 +45,7 @@ Separate **decisions** from **implementation**.
 - Strings: Go-style. `str` is an immutable `{ptr, len}`, UTF-8 by convention; conversions copy.
 - `buf`: growable byte buffer for building strings; a reference, so copies share it.
 - Equality: nominal for named types, structural for unnamed (like Go).
-- Monomorphic. Generics are meta functions (e.g. `(vec i64)`), memoized.
+- Monomorphic code. Generic enums are built in: `(defenum (option T) ...)`, used as `(option i64)`, monomorphized per instantiation. Other generics are meant to be meta functions (e.g. `(vec i64)`), memoized.
 - Integer literals take their type from context (default `i64`) and are range-checked.
 - Conversions are explicit only: `(as T e)` between integer types; the operand's type is inferred, and the value truncates.
 - Integer arithmetic wraps for every width.
@@ -80,6 +80,7 @@ Expression-based. Illustrative syntax:
 - Field writes need a path rooted at a `var`: `(set (. (. r max) x) 5)`. They are local writes, not `mut`.
 - `defstruct` defines a named struct; `(struct ...)` is reserved for anonymous struct types.
 - Enums (`defenum`) are tagged unions and value types. Variants have named fields and are constructed qualified (`enum.variant`), positionally or with keywords. Names cannot contain `.`.
+- Type arguments of a generic enum constructor come from the expected type (Zig-style result type), otherwise from the field values. `option.none` without an expected type needs an annotation: `(x (option i64) option.none)`.
 - `match` must be exhaustive (every variant, or a final `_`). Patterns bind fields positionally; `_` ignores a field. Arms are top-level only (no nested patterns).
 
 - One namespace for functions and variables: a parameter, `let`, `var` or `for` name may not be a function or built-in name.
@@ -137,7 +138,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Minimal meta API; meta code purity and capabilities (e.g. restricted file reads).
 - Static ↔ meta value mapping (for testing bodies against specs).
 - Dependencies (Go-style).
-- Generic enums (`option`, `result`): via the meta level or built-in parametric enums.
+- Generic structs; whether `option`/`result` should ship in a standard prelude.
 - Nested patterns and equality on enums.
 - Structs: recursive structs (need pointers), equality, default field values, writing a field of a slice element.
 - Zero `buf` values (e.g. inside `(make (slice buf) n)`) are null references.

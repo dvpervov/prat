@@ -29,7 +29,7 @@ let rec mangle = function
   | TStr -> "str"
   | TSlice t -> "slice_" ^ mangle t
   | TBuf -> "buf"
-  | TNamed n -> "s_" ^ escape n
+  | TNamed (n, args) -> "s_" ^ escape n ^ String.concat "" (List.map (fun a -> "_" ^ mangle a) args)
 
 let c_ty = function
   | TInt { signed; bits } -> (if signed then "int" else "uint") ^ string_of_int bits ^ "_t"
@@ -73,7 +73,8 @@ let ends_with_decl e =
   | _ -> false
 
 let temp_counter = ref 0
-let enums : (string * (string * (string * ty) list) list) list ref = ref []
+let enums : (string * (string list * (string * (string * ty) list) list)) list ref = ref []
+let structs : (string * (string * ty) list) list ref = ref []
 let c_variant v = "u_" ^ escape v
 
 let tag_of en v =
@@ -81,9 +82,15 @@ let tag_of en v =
     | [] -> assert false
     | (v', _) :: rest -> if v' = v then i else index (i + 1) rest
   in
-  index 0 (List.assoc en !enums)
+  index 0 (snd (List.assoc en !enums))
 
-let enum_name = function TNamed en -> en | _ -> assert false
+let enum_name = function TNamed (en, _) -> en | _ -> assert false
+
+let variants_of = function
+  | TNamed (en, args) ->
+      let params, variants = List.assoc en !enums in
+      List.map (fun (v, fs) -> (v, List.map (fun (f, t) -> (f, Check.subst params args t)) fs)) variants
+  | _ -> assert false
 
 let simple e = match e.desc with Int _ | Bool _ | Str _ | Var _ | Temp _ -> true | _ -> false
 
@@ -136,7 +143,7 @@ let rec c_expr c_fn e =
           match v with
           | None -> ""
           | Some v ->
-              let fields = List.assoc v (List.assoc en !enums) in
+              let fields = List.assoc v (variants_of m.ty) in
               String.concat ""
                 (List.map2
                    (fun x (f, t) ->
@@ -332,41 +339,52 @@ static void prat_rt_bad_len(int64_t n) {
 
 |}
 
-let rec slice_types acc = function
-  | TSlice t as s -> if List.mem s acc then acc else s :: slice_types acc t
-  | _ -> acc
+let rec types_in acc t =
+  if List.mem t acc then acc
+  else
+    match t with
+    | TSlice e -> types_in (t :: acc) e
+    | TNamed (_, args) -> List.fold_left types_in (t :: acc) args
+    | _ -> t :: acc
 
-let rec expr_slice_types acc e = List.fold_left expr_slice_types (slice_types acc e.ty) (children e)
+let rec expr_types acc e = List.fold_left expr_types (types_in acc e.ty) (children e)
 
-let decl_slice_types acc = function
+let decl_types acc = function
   | Defn { params; ret; body; _ } ->
-      expr_slice_types (List.fold_left slice_types acc (ret :: List.map snd params)) body
-  | Extern { params; ret; _ } -> List.fold_left slice_types acc (ret :: List.map snd params)
-  | Struct { fields; _ } -> List.fold_left slice_types acc (List.map snd fields)
-  | Enum { variants; _ } ->
-      List.fold_left slice_types acc (List.concat_map (fun (_, fs) -> List.map snd fs) variants)
+      expr_types (List.fold_left types_in acc (ret :: List.map snd params)) body
+  | Extern { params; ret; _ } -> List.fold_left types_in acc (ret :: List.map snd params)
+  | Struct { name; _ } | Enum { name; params = []; _ } -> types_in acc (TNamed (name, []))
+  | Enum _ -> acc
 
-let named_defs decls =
-  let defs =
-    List.filter_map
-      (function
-        | Struct { name; fields } -> Some (name, `Struct fields)
-        | Enum { name; variants } -> Some (name, `Enum variants)
-        | _ -> None)
-      decls
-  in
-  let fields_of = function `Struct fs -> fs | `Enum vs -> List.concat_map snd vs in
-  let rec visit done_ (name, def) =
-    if List.mem_assoc name done_ then done_
+let def_of = function
+  | TNamed (n, []) when List.mem_assoc n !structs -> `Struct (List.assoc n !structs)
+  | t -> `Enum (variants_of t)
+
+let fields_of = function `Struct fs -> fs | `Enum vs -> List.concat_map snd vs
+
+let rec close acc = function
+  | [] -> acc
+  | t :: rest when List.mem t acc -> close acc rest
+  | t :: rest ->
+      let more =
+        match t with
+        | TNamed _ -> List.concat_map (fun (_, ft) -> types_in [] ft) (fields_of (def_of t))
+        | TSlice e -> types_in [] e
+        | _ -> []
+      in
+      close (t :: acc) (more @ rest)
+
+let ordered_named types =
+  let named = List.filter (function TNamed _ -> true | _ -> false) types in
+  let rec visit done_ t =
+    if List.mem t done_ then done_
     else
       let deps =
-        List.filter_map
-          (function _, TNamed n -> Some (n, List.assoc n defs) | _ -> None)
-          (fields_of def)
+        List.filter_map (function _, (TNamed _ as d) -> Some d | _ -> None) (fields_of (def_of t))
       in
-      (name, def) :: List.fold_left visit done_ deps
+      t :: List.fold_left visit done_ deps
   in
-  List.rev (List.fold_left visit [] defs)
+  List.rev (List.fold_left visit [] named)
 
 let c_fields fields =
   String.concat "" (List.map (fun (f, t) -> Printf.sprintf " %s %s;" (c_ty t) (c_field f)) fields)
@@ -407,16 +425,17 @@ let program decls =
   if not has_main then error "missing (defn main () i64 ...)";
   let b = Buffer.create 1024 in
   Buffer.add_string b prelude;
-  enums := List.filter_map (function Enum { name; variants } -> Some (name, variants) | _ -> None) decls;
-  let defs = named_defs decls in
-  List.iter
-    (fun (n, _) -> let t = c_ty (TNamed n) in Printf.bprintf b "typedef struct %s %s;\n" t t)
-    defs;
-  List.fold_left decl_slice_types [] decls
+  enums :=
+    List.filter_map (function Enum { name; params; variants } -> Some (name, (params, variants)) | _ -> None) decls;
+  structs := List.filter_map (function Struct { name; fields } -> Some (name, fields) | _ -> None) decls;
+  let types = close [] (List.fold_left decl_types [] decls) in
+  let named = ordered_named types in
+  List.iter (fun t -> let c = c_ty t in Printf.bprintf b "typedef struct %s %s;\n" c c) named;
+  List.filter (function TSlice _ -> true | _ -> false) types
   |> List.sort (fun a b -> compare (depth a) (depth b))
   |> List.iter (fun t ->
          Printf.bprintf b "typedef struct { %s *ptr; int64_t len; } %s;\n" (c_ty (elem_ty t)) (c_ty t));
-  List.iter (fun (n, def) -> Printf.bprintf b "struct %s {%s };\n" (c_ty (TNamed n)) (c_def_body def)) defs;
+  List.iter (fun t -> Printf.bprintf b "struct %s {%s };\n" (c_ty t) (c_def_body (def_of t))) named;
   Buffer.add_string b "\n";
   List.iter (fun d -> Option.iter (Printf.bprintf b "%s;\n") (header d)) decls;
   List.iter

@@ -43,7 +43,7 @@ type decl =
       effects : Ast.effect list option;
     }
   | Struct of { name : string; fields : (string * Ast.ty) list }
-  | Enum of { name : string; variants : (string * (string * Ast.ty) list) list }
+  | Enum of { name : string; params : string list; variants : (string * (string * Ast.ty) list) list }
 
 let children e =
   match e.desc with

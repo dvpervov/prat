@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string
+type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string * ty list
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -47,7 +47,7 @@ type decl =
       effects : effect list option;
     }
   | Struct of { name : string; fields : (string * ty) list }
-  | Enum of { name : string; variants : (string * (string * ty) list) list }
+  | Enum of { name : string; params : string list; variants : (string * (string * ty) list) list }
 
 exception Error of string
 
@@ -63,7 +63,9 @@ let rec ty_of_sexp : Sexp.t -> ty = function
   | Sym "str" -> TStr
   | Sym "buf" -> TBuf
   | List [ Sym "slice"; t ] -> TSlice (ty_of_sexp t)
-  | Sym name when not (is_keyword name) -> TNamed name
+  | Sym name when not (is_keyword name) -> TNamed (name, [])
+  | List (Sym name :: (_ :: _ as args)) when not (is_keyword name) ->
+      TNamed (name, List.map ty_of_sexp args)
   | s -> error "unknown type: %s" (show s)
 
 let param_of_sexp : Sexp.t -> string * ty = function
@@ -183,7 +185,14 @@ let decl_of_sexp (s : Sexp.t) : decl =
         | f -> error "bad field: %s" (show f)
       in
       Struct { name; fields = List.map field fields }
-  | List (Sym "defenum" :: Sym name :: variants) ->
+  | List (Sym "defenum" :: head :: variants) ->
+      let name, params =
+        match head with
+        | Sym name -> (name, [])
+        | List (Sym name :: (_ :: _ as params)) ->
+            (name, List.map (function Sexp.Sym p -> p | p -> error "bad type parameter: %s" (show p)) params)
+        | h -> error "bad enum name: %s" (show h)
+      in
       let field = function
         | Sexp.List [ Sym f; t ] when not (is_keyword f) -> (f, ty_of_sexp t)
         | f -> error "bad field: %s" (show f)
@@ -192,7 +201,7 @@ let decl_of_sexp (s : Sexp.t) : decl =
         | Sexp.List (Sym v :: fields) -> (v, List.map field fields)
         | v -> error "bad variant: %s" (show v)
       in
-      Enum { name; variants = List.map variant variants }
+      Enum { name; params; variants = List.map variant variants }
   | _ -> error "bad top-level form: %s" (show s)
 
 let of_sexp (forms : Sexp.t list) : decl list = List.map decl_of_sexp forms
