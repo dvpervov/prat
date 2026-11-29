@@ -139,8 +139,8 @@ let load_package root project entry rel =
       (function
         | Ast.Defn { name; params; ret; _ } | Extern { name; params; ret; _ } when List.mem name exported ->
             check_types name (ret :: List.map snd params)
-        | Struct { name; fields } when List.mem (name, true) exports -> check_types name (List.map snd fields)
-        | Enum { name; params; variants } when List.mem (name, true) exports ->
+        | Struct { name; fields; _ } when List.mem (name, true) exports -> check_types name (List.map snd fields)
+        | Enum { name; params; variants; _ } when List.mem (name, true) exports ->
             check_types name
               (List.concat_map (fun (_, fs) -> List.map snd fs) variants
               |> List.filter (function Ast.TNamed (p, []) -> not (List.mem p params) | _ -> true))

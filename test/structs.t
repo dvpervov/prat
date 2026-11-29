@@ -24,27 +24,27 @@ Declaration errors:
 
   $ printf '(defstruct p (x i64) (x i64)) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: duplicate field in p: x
+  error: a.prat:1:1: duplicate field in p: x
   [1]
 
   $ printf '(defstruct p (x q)) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: in p: unknown type: q
+  error: a.prat:1:1: in p: unknown type: q
   [1]
 
   $ printf '(defstruct a (b b)) (defstruct b (a a)) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: type a contains itself
+  error: a.prat:1:1: type a contains itself
   [1]
 
   $ printf '(defstruct i64 (x i64)) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: cannot redefine type i64
+  error: a.prat:1:1: cannot redefine type i64
   [1]
 
   $ printf '(defstruct p (x i64)) (defn p () i64 0)' > a.prat
   $ prat a.prat
-  error: duplicate function p
+  error: a.prat:1:23: duplicate function p
   [1]
 
 Use errors:

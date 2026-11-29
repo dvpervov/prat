@@ -89,13 +89,13 @@ Errors:
   $ printf '(defn area () i64 1)' > geo/dup.prat
   $ printf '(import "geo") (defn main () i64 0)' > main.prat
   $ prat build
-  error: duplicate function geo/area
+  error: geo/shapes.prat:3:1: duplicate function geo/area
   [1]
   $ rm geo/dup.prat
 
   $ printf '(defn f ((area i64)) i64 area)' > geo/bad.prat
   $ prat build
-  error: geo/bad.prat: area is already defined as a function
+  error: geo/bad.prat:1:1: area is already defined as a function
   [1]
   $ rm geo/bad.prat
 

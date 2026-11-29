@@ -44,12 +44,12 @@ A type cannot contain itself through a generic enum:
 
   $ printf '(defstruct node (v i64) (next (option node))) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: type node contains itself
+  error: a.prat:1:1: type node contains itself
   [1]
 
   $ printf '(defenum (lst T) (cons (h T) (t (lst T))) (nil)) (defn f ((x (lst i64))) i64 0) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: in f: type (lst i64) contains itself
+  error: a.prat:1:50: in f: type (lst i64) contains itself
   [1]
 
   $ printf '(defstruct tree (kids (vec tree)) (parent (option (vec tree)))) (defn main () i64 (len (. (tree (make (vec tree)) option.none) kids)))' > tree.prat
@@ -64,7 +64,7 @@ Large unsigned literals:
 
   $ printf '(defn main () i64 18446744073709551615)' > a.prat
   $ prat a.prat
-  error: in main: 18446744073709551615 does not fit i64
+  error: a.prat:1:1: in main: 18446744073709551615 does not fit i64
   [1]
 
   $ printf '(defn main () i64 99999999999999999999)' > a.prat

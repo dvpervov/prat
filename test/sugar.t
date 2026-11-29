@@ -31,7 +31,7 @@ cond without else, when and unless are unit:
 
   $ printf '(defn f ((x i64)) i64 (cond ((< x 0) 1)))' > a.prat
   $ prat a.prat
-  error: in f: body has type unit, declared i64
+  error: a.prat:1:1: in f: body has type unit, declared i64
   [1]
 
 Running:

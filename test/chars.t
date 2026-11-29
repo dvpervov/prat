@@ -32,7 +32,7 @@ Errors:
 
   $ printf '(defn f () u8 \\é)' > a.prat
   $ prat a.prat
-  error: in f: \u00e9 is not ASCII: it does not fit u8
+  error: a.prat:1:1: in f: \u00e9 is not ASCII: it does not fit u8
   [1]
 
   $ printf '(defn f () i64 \\ab)' > a.prat

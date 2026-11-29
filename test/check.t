@@ -12,7 +12,7 @@ Errors:
 
   $ printf '(defn f ((x i64)) i64 y)' > a.prat
   $ prat a.prat
-  error: in f: unknown variable y
+  error: a.prat:1:1: in f: unknown variable y
   [1]
 
   $ printf '(defn f ((x i64)) i64 (if x 1 2))' > a.prat
@@ -52,22 +52,22 @@ Errors:
 
   $ printf '(defn f ((x i64)) bool x)' > a.prat
   $ prat a.prat
-  error: in f: body has type i64, declared bool
+  error: a.prat:1:1: in f: body has type i64, declared bool
   [1]
 
   $ printf '(defn f () i64 1) (defn f () i64 2)' > a.prat
   $ prat a.prat
-  error: duplicate function f
+  error: a.prat:1:19: duplicate function f
   [1]
 
   $ printf '(defn + ((x i64)) i64 x)' > a.prat
   $ prat a.prat
-  error: cannot redefine built-in +
+  error: a.prat:1:1: cannot redefine built-in +
   [1]
 
   $ printf '(defn f ((x i64) (x i64)) i64 x)' > a.prat
   $ prat a.prat
-  error: duplicate parameter in f: x
+  error: a.prat:1:1: duplicate parameter in f: x
   [1]
 
   $ printf '(defn f ((x i64)) i64 (let ((x 1)) x))' > a.prat
@@ -87,24 +87,24 @@ Errors:
 
   $ printf '(defn f () i64 (do 1 true))' > a.prat
   $ prat a.prat
-  error: in f: body has type bool, declared i64
+  error: a.prat:1:1: in f: body has type bool, declared i64
   [1]
 
   $ printf '(defn f () i64 (do))' > a.prat
   $ prat a.prat
-  error: in f: body has type unit, declared i64
+  error: a.prat:1:1: in f: body has type unit, declared i64
   [1]
 
 Integer types:
 
   $ printf '(defn f () u8 300)' > a.prat
   $ prat a.prat
-  error: in f: 300 does not fit u8
+  error: a.prat:1:1: in f: 300 does not fit u8
   [1]
 
   $ printf '(defn f () u8 -1)' > a.prat
   $ prat a.prat
-  error: in f: -1 does not fit u8
+  error: a.prat:1:1: in f: -1 does not fit u8
   [1]
 
   $ printf '(defn f () i8 (+ 1 200))' > a.prat
@@ -146,7 +146,7 @@ Strings:
 
   $ printf '(defn len ((s str)) i64 0)' > a.prat
   $ prat a.prat
-  error: cannot redefine built-in len
+  error: a.prat:1:1: cannot redefine built-in len
   [1]
 
 var and set:
@@ -205,7 +205,7 @@ while, break, continue:
 
   $ printf '(defn f () i64 (while true (do)))' > a.prat
   $ prat a.prat
-  error: in f: body has type unit, declared i64
+  error: a.prat:1:1: in f: body has type unit, declared i64
   [1]
 
 return:
@@ -256,7 +256,7 @@ One namespace for functions and variables:
 
   $ printf '(defn g () i64 1) (defn f ((g i64)) i64 g)' > a.prat
   $ prat a.prat
-  error: in f: g is already defined as a function
+  error: a.prat:1:19: in f: g is already defined as a function
   [1]
 
   $ printf '(defn f () i64 (let ((len 1)) len))' > a.prat

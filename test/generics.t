@@ -11,17 +11,17 @@ Errors:
 
   $ cp defs.prat a.prat && printf '(defn f ((o (option i64 bool))) i64 0)' >> a.prat
   $ prat a.prat
-  error: in f: option expects 1 type arguments, got 2
+  error: a.prat:2:1: in f: option expects 1 type arguments, got 2
   [1]
 
   $ cp defs.prat a.prat && printf '(defn f ((o (p i64))) i64 0)' >> a.prat
   $ prat a.prat
-  error: in f: p takes no type arguments
+  error: a.prat:2:1: in f: p takes no type arguments
   [1]
 
   $ printf '(defenum (o T) (some (v U))) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: in o: unknown type: U
+  error: a.prat:1:1: in o: unknown type: U
   [1]
 
   $ cp defs.prat a.prat && printf '(defn f () (option i64) (option.some true))' >> a.prat
@@ -75,7 +75,7 @@ option comes from the prelude and cannot be redefined:
 
   $ printf '(defenum (option T) (some (value T)) (none)) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: duplicate function option
+  error: a.prat:1:1: duplicate function option
   [1]
 
 result comes from the prelude too:

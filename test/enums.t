@@ -19,29 +19,29 @@ Declaration errors:
 
   $ printf '(defenum e (a) (a)) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: duplicate variant in e: a
+  error: a.prat:1:1: duplicate variant in e: a
   [1]
 
   $ printf '(defenum e (a (x e))) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: type e contains itself
+  error: a.prat:1:1: type e contains itself
   [1]
 
   $ printf '(defn a.b () i64 0) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: name a.b cannot contain '.'
+  error: a.prat:1:1: name a.b cannot contain '.'
   [1]
 
 Construction errors:
 
   $ printf '(defenum e (a (x i64)) (b)) (defn f () e e.c)' > a.prat
   $ prat a.prat
-  error: in f: e has no variant c
+  error: a.prat:1:29: in f: e has no variant c
   [1]
 
   $ printf '(defenum e (a (x i64)) (b)) (defn f () e e.a)' > a.prat
   $ prat a.prat
-  error: in f: e.a needs 1 fields
+  error: a.prat:1:29: in f: e.a needs 1 fields
   [1]
 
   $ printf '(defenum e (a (x i64)) (b)) (defn f () e (e.a 1 2))' > a.prat
@@ -56,7 +56,7 @@ Construction errors:
 
   $ printf '(defn f () i64 q.a)' > a.prat
   $ prat a.prat
-  error: in f: unknown enum q
+  error: a.prat:1:1: in f: unknown enum q
   [1]
 
 Match errors:

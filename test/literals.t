@@ -21,7 +21,7 @@ Hex integer literals:
 
   $ printf '(defn main () i64 0xFFFFFFFFFFFFFFFF)' > a.prat
   $ prat a.prat
-  error: in main: 18446744073709551615 does not fit i64
+  error: a.prat:1:1: in main: 18446744073709551615 does not fit i64
   [1]
 
   $ printf '(defn main () i64 -0xFFFFFFFFFFFFFFFF)' > a.prat

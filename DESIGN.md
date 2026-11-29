@@ -220,7 +220,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Effect checking as described above.
 - Prelude (embedded in the compiler, `lib/prelude.ml`): `option`, `result`.
 - Projects and packages (see above): `lib/project.ml`, `lib/resolve.ml`, `lib/build.ml`.
-- Errors carry source positions: `file:line:col: message` (reader, parser, checker and resolver). Declaration-level errors (signatures, duplicates, effects) have no position yet.
+- Errors and warnings carry source positions: `file:line:col: message` (reader, parser, checker and resolver). Errors inside a body point at the innermost form; declaration-level errors point at the declaration.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
 
 ## Open questions

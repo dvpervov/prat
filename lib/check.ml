@@ -91,6 +91,7 @@ let set names = table (List.map (fun n -> (n, ())) names)
 type cx = { w : world; ret : ty; pkg : string; loop : int }
 
 exception Located of Sexp.pos * string
+exception Positioned of string
 exception Needs_context of Sexp.pos option * string
 
 let owner n = match String.rindex_opt n '/' with Some i -> String.sub n 0 (i + 1) | None -> ""
@@ -773,16 +774,22 @@ let check_signature w name params ret =
   with Error msg -> error "in %s: %s" name msg
 
 let located name = function
-  | Located (p, msg) | Needs_context (Some p, msg) -> error "%sin %s: %s" (Sexp.prefix p) name msg
+  | Located (p, msg) | Needs_context (Some p, msg) ->
+      raise (Positioned (Printf.sprintf "%sin %s: %s" (Sexp.prefix p) name msg))
   | Error msg | Needs_context (None, msg) -> error "in %s: %s" name msg
   | e -> raise e
 
-let check_decl w warn : decl -> Tast.decl = function
-  | Struct { name; fields } ->
+let rec check_decl w warn d =
+  try check_decl_here w warn d with
+  | Error msg -> error "%s%s" (Sexp.prefix (decl_pos d)) msg
+  | Positioned msg -> error "%s" msg
+
+and check_decl_here w warn : decl -> Tast.decl = function
+  | Struct { name; fields; _ } ->
       check_unique ("field in " ^ name ^ ":") (List.map fst fields);
       (try List.iter (fun (_, t) -> check_ty w t) fields with Error msg -> error "in %s: %s" name msg);
       Tast.Struct { name; fields }
-  | Deferror { ty; fn } ->
+  | Deferror { ty; fn; _ } ->
       if not (Hashtbl.mem w.structs ty || Hashtbl.mem w.enums ty) then
         error "deferror: unknown type %s" ty;
       (match Hashtbl.find_opt w.enums ty with
@@ -794,7 +801,7 @@ let check_decl w warn : decl -> Tast.decl = function
       | _ -> error "deferror: %s must be a function from %s to str" fn ty);
       if owner ty <> owner fn then error "deferror: %s and %s must be in the same package" ty fn;
       Tast.Deferror { ty; fn }
-  | Enum { name; params; variants } ->
+  | Enum { name; params; variants; _ } ->
       check_unique ("type parameter in " ^ name ^ ":") params;
       check_unique ("variant in " ^ name ^ ":") (List.map fst variants);
       List.iter
@@ -805,10 +812,10 @@ let check_decl w warn : decl -> Tast.decl = function
           with Error msg -> error "in %s: %s" name msg)
         variants;
       Tast.Enum { name; params; variants }
-  | Extern { name; params; ret; effects } ->
+  | Extern { name; params; ret; effects; _ } ->
       check_signature w name params ret;
       Tast.Extern { name; params; ret; effects }
-  | Defn { name; params; ret; effects; body } ->
+  | Defn { name; params; ret; effects; body; pos } ->
       check_signature w name params ret;
       let cx = { w; ret; pkg = owner name; loop = 0 } in
       let body =
@@ -825,30 +832,38 @@ let check_decl w warn : decl -> Tast.decl = function
       in
       if not (conforms body.ty ret) then
         error "in %s: body has type %s, declared %s" name (show_ty body.ty) (show_ty ret);
-      if name <> "main" then check_effects w warn name effects body;
+      if name <> "main" then check_effects w (fun m -> warn (Sexp.prefix pos ^ m)) name effects body;
       Tast.Defn { name; params; ret; effects; body }
 
 let setup ?(abstract = []) ?(hidden = []) decls =
-  let names = List.filter (( <> ) "") (List.map decl_name decls) in
-  List.iter (fun n -> if List.mem n builtins then error "cannot redefine built-in %s" n) names;
-  check_unique "function" names;
-  List.iter (fun n -> if String.contains n '.' then error "name %s cannot contain '.'" n) names;
+  let at d fmt = Printf.ksprintf (fun m -> raise (Error (Sexp.prefix (decl_pos d) ^ m))) fmt in
+  let seen = Hashtbl.create 64 and seen_deferrors = Hashtbl.create 16 in
   List.iter
-    (function
-      | Struct { name; _ } | Enum { name; _ }
-        when List.mem name [ "i8"; "i16"; "i32"; "i64"; "u8"; "u16"; "u32"; "u64"; "bool"; "unit"; "str"; "buf"; "slice" ] ->
-          error "cannot redefine type %s" name
-      | _ -> ())
+    (fun d ->
+      match d with
+      | Deferror { ty; _ } ->
+          if Hashtbl.mem seen_deferrors ty then at d "duplicate deferror for %s" ty;
+          Hashtbl.replace seen_deferrors ty ()
+      | _ ->
+          let n = decl_name d in
+          if List.mem n builtins then at d "cannot redefine built-in %s" n;
+          if Hashtbl.mem seen n then at d "duplicate function %s" n;
+          Hashtbl.replace seen n ();
+          if String.contains n '.' then at d "name %s cannot contain '.'" n;
+          (match d with
+          | (Struct _ | Enum _)
+            when List.mem n [ "i8"; "i16"; "i32"; "i64"; "u8"; "u16"; "u32"; "u64"; "bool"; "unit"; "str"; "buf"; "slice" ] ->
+              at d "cannot redefine type %s" n
+          | _ -> ()))
     decls;
-  let deferrors = List.filter_map (function Deferror { ty; fn } -> Some (ty, fn) | _ -> None) decls in
-  check_unique "deferror for" (List.map fst deferrors);
+  let deferrors = List.filter_map (function Deferror { ty; fn; _ } -> Some (ty, fn) | _ -> None) decls in
   let w =
     {
       sigs = table (List.filter_map signature decls);
-      structs = table (List.filter_map (function Struct { name; fields } -> Some (name, fields) | _ -> None) decls);
+      structs = table (List.filter_map (function Struct { name; fields; _ } -> Some (name, fields) | _ -> None) decls);
       enums =
         table
-          (List.filter_map (function Enum { name; params; variants } -> Some (name, (params, variants)) | _ -> None) decls);
+          (List.filter_map (function Enum { name; params; variants; _ } -> Some (name, (params, variants)) | _ -> None) decls);
       deferrors = table deferrors;
       abstract = set abstract;
       hidden = set hidden;
@@ -856,8 +871,10 @@ let setup ?(abstract = []) ?(hidden = []) decls =
     }
   in
   List.iter
-    (function
-      | Struct { name; _ } | Enum { name; params = []; _ } -> by_value w [] (TNamed (name, []))
+    (fun d ->
+      match d with
+      | Struct { name; _ } | Enum { name; params = []; _ } -> (
+          try by_value w [] (TNamed (name, [])) with Error msg -> at d "%s" msg)
       | _ -> ())
     decls;
   w

@@ -12,7 +12,7 @@ Errors:
 
   $ printf '(defn f () i64 1.5)' > a.prat
   $ prat a.prat
-  error: in f: body has type f64, declared i64
+  error: a.prat:1:1: in f: body has type f64, declared i64
   [1]
 
   $ printf '(defn f () bool (as bool 1.5))' > a.prat

@@ -113,8 +113,10 @@ let definition_name n =
   if String.contains n '/' then error "name %s cannot contain '/'" n;
   n
 
-let decl ctx = function
-  | Defn { name; params; ret; effects; body } ->
+let decl ctx d =
+  pos := Some (decl_pos d);
+  match d with
+  | Defn { name; params; ret; effects; body; pos } ->
       List.iter (fun (x, _) -> binder ctx x) params;
       Defn
         {
@@ -123,24 +125,27 @@ let decl ctx = function
           ret = ty ctx ret;
           effects;
           body = expr ctx body;
+          pos;
         }
-  | Extern { name; params; ret; effects } ->
+  | Extern { name; params; ret; effects; pos } ->
       Extern
         {
           name = ctx.prefix ^ definition_name name;
           params = List.map (fun (x, t) -> (x, ty ctx t)) params;
           ret = ty ctx ret;
           effects;
+          pos;
         }
-  | Struct { name; fields } ->
+  | Struct { name; fields; pos } ->
       Struct
-        { name = ctx.prefix ^ definition_name name; fields = List.map (fun (f, t) -> (f, ty ctx t)) fields }
-  | Deferror { ty; fn } -> Deferror { ty = name ctx ty; fn = name ctx fn }
-  | Enum { name; params; variants } ->
+        { name = ctx.prefix ^ definition_name name; fields = List.map (fun (f, t) -> (f, ty ctx t)) fields; pos }
+  | Deferror { ty; fn; pos } -> Deferror { ty = name ctx ty; fn = name ctx fn; pos }
+  | Enum { name; params; variants; pos } ->
       let ctx = { ctx with params } in
       Enum
         {
           name = ctx.prefix ^ definition_name name;
           params;
           variants = List.map (fun (v, fs) -> (v, List.map (fun (f, t) -> (f, ty ctx t)) fs)) variants;
+          pos;
         }

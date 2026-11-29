@@ -48,16 +48,18 @@ type decl =
       ret : ty;
       effects : effect list option;
       body : expr;
+      pos : Sexp.pos;
     }
   | Extern of {
       name : string;
       params : (string * ty) list;
       ret : ty;
       effects : effect list option;
+      pos : Sexp.pos;
     }
-  | Struct of { name : string; fields : (string * ty) list }
-  | Enum of { name : string; params : string list; variants : (string * (string * ty) list) list }
-  | Deferror of { ty : string; fn : string }
+  | Struct of { name : string; fields : (string * ty) list; pos : Sexp.pos }
+  | Enum of { name : string; params : string list; variants : (string * (string * ty) list) list; pos : Sexp.pos }
+  | Deferror of { ty : string; fn : string; pos : Sexp.pos }
 
 exception Error of string
 
@@ -224,24 +226,25 @@ let signature_of_sexp (rest : Sexp.t list) =
   | _ -> error "bad signature"
 
 let decl_of_sexp (s : Sexp.t) : decl =
+  let pos = match s with List (p, _) | Braces (p, _) -> p | _ -> { Sexp.file = ""; line = 0; col = 0 } in
   match s with
   | List (_, Sym "defn" :: rest) -> (
       match signature_of_sexp rest with
       | name, params, ret, effects, (_ :: _ as body) ->
-          Defn { name; params; ret; effects; body = body_of_sexp body }
+          Defn { name; params; ret; effects; body = body_of_sexp body; pos }
       | _ -> error_at s "bad defn: %s" (show s))
   | List (_, Sym "extern" :: rest) -> (
       match signature_of_sexp rest with
-      | name, params, ret, effects, [] -> Extern { name; params; ret; effects }
+      | name, params, ret, effects, [] -> Extern { name; params; ret; effects; pos }
       | _ -> error_at s "bad extern: %s" (show s))
-  | List (_, [ Sym "deferror"; Sym ty; Sym fn ]) -> Deferror { ty; fn }
+  | List (_, [ Sym "deferror"; Sym ty; Sym fn ]) -> Deferror { ty; fn; pos }
   | List (_, Sym "deferror" :: _) -> error_at s "bad deferror: %s" (show s)
   | List (_, Sym "defstruct" :: Sym name :: fields) ->
       let field = function
         | Sexp.List (_, [ Sym f; t ]) when not (is_keyword f) -> (f, ty_of_sexp t)
         | f -> error_at f "bad field: %s" (show f)
       in
-      Struct { name; fields = List.map field fields }
+      Struct { name; fields = List.map field fields; pos }
   | List (_, Sym "defenum" :: head :: variants) ->
       let name, params =
         match head with
@@ -258,7 +261,10 @@ let decl_of_sexp (s : Sexp.t) : decl =
         | Sexp.List (_, Sym v :: fields) -> (v, List.map field fields)
         | v -> error_at v "bad variant: %s" (show v)
       in
-      Enum { name; params; variants = List.map variant variants }
+      Enum { name; params; variants = List.map variant variants; pos }
   | _ -> error_at s "bad top-level form: %s" (show s)
 
 let of_sexp (forms : Sexp.t list) : decl list = List.map decl_of_sexp forms
+
+let decl_pos = function
+  | Defn { pos = p; _ } | Extern { pos = p; _ } | Struct { pos = p; _ } | Enum { pos = p; _ } | Deferror { pos = p; _ } -> p

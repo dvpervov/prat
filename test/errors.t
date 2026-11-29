@@ -101,27 +101,27 @@ deferror declarations:
 
   $ printf '(deferror nope show) (defn show ((x i64)) str "") (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: deferror: unknown type nope
+  error: a.prat:1:1: deferror: unknown type nope
   [1]
 
   $ printf '(defstruct e (x i64)) (deferror e show) (defn show ((x i64)) str "") (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: deferror: show must be a function from e to str
+  error: a.prat:1:23: deferror: show must be a function from e to str
   [1]
 
   $ printf '(import "std/io" (println)) (defstruct e (x i64)) (deferror e show) (defn show ((x e)) str ! {io} (do (println "") "")) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: deferror: show must be pure
+  error: a.prat:1:51: deferror: show must be pure
   [1]
 
   $ printf '(defstruct e (x i64)) (deferror e show) (deferror e show) (defn show ((x e)) str "") (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: duplicate deferror for e
+  error: a.prat:1:41: duplicate deferror for e
   [1]
 
   $ printf '(deferror option show) (defn show ((x i64)) str "") (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: deferror: option is generic
+  error: a.prat:1:1: deferror: option is generic
   [1]
 
 Errors as values, end to end:

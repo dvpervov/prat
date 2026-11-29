@@ -2,7 +2,7 @@ Errors:
 
   $ printf '(defn f ((m (map f64 i64))) i64 0)' > a.prat
   $ prat a.prat
-  error: in f: map keys must be integers, bool or str, got f64
+  error: a.prat:1:1: in f: map keys must be integers, bool or str, got f64
   [1]
 
   $ printf '(import "std/map" (get)) (defn f ((m (map str i64))) i64 (match (get m 1) ((some v) v) ((none) 0)))' > a.prat
