@@ -34,9 +34,16 @@ let parse_all ?(file = "") src =
     | CHAR c -> next (); Char c
     | LPAREN -> let p = !tok_pos in next (); List (p, items Lexer.RPAREN)
     | LBRACE -> let p = !tok_pos in next (); Braces (p, items Lexer.RBRACE)
+    | BACKQUOTE -> wrap "quasiquote"
+    | COMMA -> wrap "unquote"
+    | COMMA_AT -> wrap "unquote-splicing"
     | RPAREN -> fail "unexpected )"
     | RBRACE -> fail "unexpected }"
     | EOF -> fail "unexpected end of input"
+  and wrap name =
+    let p = !tok_pos in
+    next ();
+    List (p, [ Sym name; form () ])
   and items close =
     let rec go acc =
       if !tok = close then (next (); List.rev acc)
@@ -74,5 +81,8 @@ let rec to_string = function
   | Char 13 -> "\\return"
   | Char c when c > 32 && c < 127 -> "\\" ^ String.make 1 (Char.chr c)
   | Char c -> Printf.sprintf "\\u%04x" c
+  | List (_, [ Sym "quasiquote"; x ]) -> "`" ^ to_string x
+  | List (_, [ Sym "unquote"; x ]) -> "," ^ to_string x
+  | List (_, [ Sym "unquote-splicing"; x ]) -> ",@" ^ to_string x
   | List (_, xs) -> "(" ^ String.concat " " (List.map to_string xs) ^ ")"
   | Braces (_, xs) -> "{" ^ String.concat " " (List.map to_string xs) ^ "}"

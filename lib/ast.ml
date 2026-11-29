@@ -112,6 +112,8 @@ and expr_form : Sexp.t -> expr = function
   | List (_, Sym "let" :: List (_, bindings) :: (_ :: _ as body)) ->
       Let (List.map binding_of_sexp bindings, body_of_sexp body)
   | List (_, Sym "let" :: _) as s -> error_at s "bad let: %s" (show s)
+  | List (_, [ Sym ("quasiquote" | "unquote" | "unquote-splicing"); _ ]) as s ->
+      error_at s "quote syntax is only allowed in meta code: %s" (show s)
   | List (_, Sym "do" :: es) -> Do (List.map expr_of_sexp es)
   | List (_, [ Sym "as"; t; e ]) -> As (ty_of_sexp t, expr_of_sexp e)
   | List (_, [ Sym "var"; Sym x; e ]) -> VarDecl (x, None, expr_of_sexp e)

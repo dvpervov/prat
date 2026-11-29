@@ -9,6 +9,9 @@ type token =
   | FLOAT of float
   | STR of string
   | CHAR of int
+  | BACKQUOTE
+  | COMMA
+  | COMMA_AT
   | EOF
 
 exception Error of string
@@ -37,7 +40,7 @@ let decode s =
 let digit = ['0'-'9']
 let int = '-'? digit+
 let float = '-'? digit+ '.' digit+
-let sym = [^ ' ' '\t' '\r' '\n' '(' ')' '{' '}' '"' '\\']+
+let sym = [^ ' ' '\t' '\r' '\n' '(' ')' '{' '}' '"' '\\' '`' ',']+
 let hex = ['0'-'9' 'a'-'f' 'A'-'F']
 let word = ['a'-'z' 'A'-'Z'] ['a'-'z' 'A'-'Z' '0'-'9' '-']*
 let utf8 = ['\xc0'-'\xf7'] ['\x80'-'\xbf'] ['\x80'-'\xbf']? ['\x80'-'\xbf']?
@@ -50,6 +53,9 @@ rule token = parse
   | ')'                  { RPAREN }
   | '{'                  { LBRACE }
   | '}'                  { RBRACE }
+  | '`'                  { BACKQUOTE }
+  | ",@"                 { COMMA_AT }
+  | ','                  { COMMA }
   | '"'                  { STR (string (Buffer.create 16) lexbuf) }
   | int as s             { INT (Int64.of_string s) }
   | float as s           { FLOAT (float_of_string s) }
