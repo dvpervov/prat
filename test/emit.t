@@ -89,7 +89,7 @@ Unsigned comparison:
 Strings:
 
   $ cat > hello.prat <<'X'
-  > (defn greet ((who str)) unit (do (print "Hello, ") (println who)))
+  > (defn greet ((who str)) unit ! {io} (do (print "Hello, ") (println who)))
   > (defn main () i64
   >   (do (greet "world!")
   >       (println "tab:\t quote:\" backslash:\\ question:??=")

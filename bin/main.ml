@@ -3,7 +3,9 @@ let () =
   let src = In_channel.with_open_bin path In_channel.input_all in
   let c =
     try
-      Prat.Sexp.parse_all src |> Prat.Ast.of_sexp |> Prat.Check.program |> Prat.Emit.program
+      let decls, warnings = Prat.Sexp.parse_all src |> Prat.Ast.of_sexp |> Prat.Check.program in
+      List.iter (fun w -> prerr_endline ("warning: " ^ w)) warnings;
+      Prat.Emit.program decls
     with Prat.Sexp.Error msg | Prat.Ast.Error msg | Prat.Check.Error msg | Prat.Emit.Error msg ->
       prerr_endline ("error: " ^ msg);
       exit 1

@@ -158,7 +158,59 @@ let check_unique what names =
   in
   go [] names
 
-let check_decl sigs : decl -> Tast.decl = function
+let atoms effects =
+  List.concat_map
+    (function Fail tags -> List.map (fun t -> Fail [ t ]) tags | e -> [ e ])
+    (Option.value effects ~default:[])
+
+let show_effect = function
+  | Io -> "io"
+  | Mut -> "mut"
+  | Fail tags -> "(fail {" ^ String.concat " " tags ^ "})"
+  | Label l -> l
+
+let callee_effects decls f =
+  match f with
+  | "print" | "println" -> Some [ Io ]
+  | _ -> (
+      match List.find_opt (fun d -> decl_name d = f) decls with
+      | Some (Extern { effects = None; _ }) -> None
+      | Some (Defn { effects; _ } | Extern { effects; _ }) -> Some (atoms effects)
+      | None -> Some [])
+
+let rec calls (e : Tast.expr) =
+  match e.desc with
+  | Int _ | Bool _ | Str _ | Var _ -> []
+  | Call (f, args) -> f :: List.concat_map calls args
+  | If (c, a, b) -> calls c @ calls a @ calls b
+  | Let (bindings, body) -> List.concat_map (fun (_, e) -> calls e) bindings @ calls body
+  | Do es -> List.concat_map calls es
+  | As e -> calls e
+
+let check_effects decls warn name effects body =
+  let declared = atoms effects in
+  let used =
+    List.concat_map
+      (fun g ->
+        match callee_effects decls g with
+        | None -> error "in %s: calls extern %s, which has no declared effects" name g
+        | Some es ->
+            List.iter
+              (fun e ->
+                if not (List.mem e declared) then
+                  error "in %s: calling %s requires effect %s, which is not declared" name g
+                    (show_effect e))
+              es;
+            es)
+      (calls body)
+  in
+  List.iter
+    (fun e ->
+      if not (List.mem e used) then
+        warn (Printf.sprintf "in %s: declared effect %s is not used" name (show_effect e)))
+    declared
+
+let check_decl sigs decls warn : decl -> Tast.decl = function
   | Extern { name; params; ret; effects } ->
       check_unique ("parameter in " ^ name ^ ":") (List.map fst params);
       Tast.Extern { name; params; ret; effects }
@@ -170,6 +222,7 @@ let check_decl sigs : decl -> Tast.decl = function
       in
       if body.ty <> ret then
         error "in %s: body has type %s, declared %s" name (show_ty body.ty) (show_ty ret);
+      if name <> "main" then check_effects decls warn name effects body;
       Tast.Defn { name; params; ret; effects; body }
 
 let program decls =
@@ -177,4 +230,7 @@ let program decls =
   List.iter (fun n -> if List.mem n builtins then error "cannot redefine built-in %s" n) names;
   check_unique "function" names;
   let sigs = List.map signature decls in
-  List.map (check_decl sigs) decls
+  let warnings = ref [] in
+  let warn w = warnings := w :: !warnings in
+  let decls = List.map (check_decl sigs decls warn) decls in
+  (decls, List.rev !warnings)

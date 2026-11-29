@@ -20,14 +20,14 @@ type decl =
       name : string;
       params : (string * ty) list;
       ret : ty;
-      effects : effect list;
+      effects : effect list option;
       body : expr;
     }
   | Extern of {
       name : string;
       params : (string * ty) list;
       ret : ty;
-      effects : effect list;
+      effects : effect list option;
     }
 
 exception Error of string
@@ -85,9 +85,9 @@ let signature_of_sexp (rest : Sexp.t list) =
   match rest with
   | Sym name :: List params :: ret :: Sym "!" :: Braces effs :: rest ->
       (name, List.map param_of_sexp params, ty_of_sexp ret,
-       List.map effect_of_sexp effs, rest)
+       Some (List.map effect_of_sexp effs), rest)
   | Sym name :: List params :: ret :: rest ->
-      (name, List.map param_of_sexp params, ty_of_sexp ret, [], rest)
+      (name, List.map param_of_sexp params, ty_of_sexp ret, None, rest)
   | _ -> error "bad signature"
 
 let decl_of_sexp (s : Sexp.t) : decl =

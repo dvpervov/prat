@@ -16,12 +16,12 @@ type decl =
       name : string;
       params : (string * Ast.ty) list;
       ret : Ast.ty;
-      effects : Ast.effect list;
+      effects : Ast.effect list option;
       body : expr;
     }
   | Extern of {
       name : string;
       params : (string * Ast.ty) list;
       ret : Ast.ty;
-      effects : Ast.effect list;
+      effects : Ast.effect list option;
     }
