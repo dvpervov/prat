@@ -44,13 +44,43 @@ let prelude () = Ast.of_sexp (Sexp.parse_all ~file:"prelude" Prelude.source)
 
 let located path msg = if String.starts_with ~prefix:(path ^ ":") msg then msg else path ^ ": " ^ msg
 
-let compile ?(abstract = []) ?(hidden = []) decls ~c_path ~exe =
+let write_if_changed path content =
+  if Sys.file_exists path && read path = content then false
+  else (
+    Out_channel.with_open_bin path (fun oc -> output_string oc content);
+    true)
+
+exception Cc_failed of int
+
+let cc args =
+  let status = Sys.command (Filename.quote_command "cc" args) in
+  if status <> 0 then raise (Cc_failed status)
+
+let temp_dir () =
+  let path = Filename.temp_file "prat-" "" in
+  Sys.remove path;
+  Sys.mkdir path 0o700;
+  path
+
+let remove_dir dir =
+  Array.iter (fun f -> Sys.remove (Filename.concat dir f)) (Sys.readdir dir);
+  Sys.rmdir dir
+
+let runtime build =
+  if not (Sys.file_exists build) then Sys.mkdir build 0o755;
+  let src = Filename.concat build "prat_rt.c" and obj = Filename.concat build "prat_rt.o" in
+  ignore (write_if_changed (Filename.concat build "prat_rt.h") Emit.runtime_h);
+  if write_if_changed src Emit.runtime_c || not (Sys.file_exists obj) then cc [ "-O2"; "-c"; src; "-o"; obj ];
+  obj
+
+let compile ?(abstract = []) ?(hidden = []) decls ~build ~name ~exe =
   let decls, warnings = Check.program ~abstract ~hidden decls in
   List.iter (fun w -> prerr_endline ("warning: " ^ w)) warnings;
   let c = Emit.program decls in
+  let obj = runtime build in
+  let c_path = Filename.concat build (name ^ ".c") in
   Out_channel.with_open_bin c_path (fun oc -> output_string oc c);
-  let status = Sys.command (Filename.quote_command "cc" [ "-O2"; c_path; "-o"; exe; "-lgc"; "-lm" ]) in
-  if status <> 0 then exit status
+  cc [ "-O2"; "-fno-builtin"; c_path; obj; "-o"; exe; "-lgc"; "-lm" ]
 
 
 type file = { path : string; imports : import list; exports : (string * bool) list; decls : Ast.decl list }
@@ -205,7 +235,7 @@ let resolve entry packages =
         pkg.files)
     packages
 
-let single path =
+let single ?(keep = false) path =
   let imports, forms = split_imports path (Sexp.parse_all ~file:path (read path)) in
   let _, forms = split_exports path forms in
   List.iter
@@ -222,18 +252,21 @@ let single path =
     { files = [ { path; imports; exports = []; decls } ]; names; exported = names; abstract = []; hidden = [] }
   in
   let base = Filename.remove_extension path in
-  compile (prelude () @ resolve "" [ ("", pkg) ]) ~c_path:(base ^ ".c") ~exe:base
+  let build = temp_dir () in
+  Fun.protect
+    ~finally:(fun () ->
+      if keep then prerr_endline ("intermediate files kept in " ^ build) else remove_dir build)
+    (fun () -> compile (prelude () @ resolve "" [ ("", pkg) ]) ~build ~name:(Filename.basename base) ~exe:base)
 
 let target root project (name, main) =
   if not (Sys.file_exists (Filename.concat root main)) then error "target %s: no such file %s" name main;
   let entry = match Filename.dirname main with "." -> "" | d -> d in
   let packages = load_all root project entry in
   let build = Filename.concat root "build" in
-  if not (Sys.file_exists build) then Sys.mkdir build 0o755;
   let exe = Filename.concat build name in
   let abstract = List.concat_map (fun (_, p) -> p.abstract) packages in
   let hidden = List.concat_map (fun (_, p) -> p.hidden) packages in
-  compile ~abstract ~hidden (prelude () @ resolve entry packages) ~c_path:(exe ^ ".c") ~exe
+  compile ~abstract ~hidden (prelude () @ resolve entry packages) ~build ~name ~exe
 
 let project selected =
   let root =

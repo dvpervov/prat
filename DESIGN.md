@@ -26,7 +26,8 @@ Separate **decisions** from **implementation**.
 - Separate meta/core forms with explicit quote/splice.
 - Syntax: plain s-expressions (no indentation sensitivity). Comments: `--` to end of line.
 - Quote syntax (reader): `` `x `` → `(quasiquote x)`, `,x` → `(unquote x)`, `,@x` → `(unquote-splicing x)`. Only meta code may use it; `` ` `` and `,` are not symbol characters.
-- Target: C, compiled with `cc -O2`. Generated C uses GNU statement expressions.
+- Target: C, compiled with `cc -O2 -fno-builtin`. Generated C uses GNU statement expressions.
+- The runtime is a separate C file (`prat_rt.h`, `prat_rt.c`), so generated programs see no libc declarations and `extern` can reuse libc names. Projects keep intermediates (generated C, runtime, `prat_rt.o`) in `build/`; a single file is built in a temporary directory that is removed (`prat -k` keeps it).
 - Memory: Boehm GC (`GC_malloc`, linked with `-lgc`).
 - Runtime errors (out-of-range index, negative `make` length) print a message and exit with code 2, like Go panics.
 - C calls: anyone may declare `extern` functions.

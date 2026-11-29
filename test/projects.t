@@ -54,6 +54,15 @@ A project with the default target (main.prat, named after the directory) and pac
   area 3
   [42]
 
+The runtime is compiled into build/ once and reused:
+
+  $ ls build | grep prat_rt
+  prat_rt.c
+  prat_rt.h
+  prat_rt.o
+  $ touch -d '2000-01-01' build/prat_rt.o && prat build && test build/prat_rt.o -ot main.prat && echo reused
+  reused
+
 Building from a subdirectory finds the project root:
 
   $ cd geo && prat build && cd .. && ./build/app > /dev/null

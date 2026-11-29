@@ -114,3 +114,19 @@ Only types with a zero value can be made with a length:
   $ prat a.prat
   error: a.prat:1:61: in main: make (slice holder): holder has no zero value; build the slice with a vec
   [1]
+
+An extern may reuse a libc name with its own prat signature (the runtime is compiled separately):
+
+  $ printf '(extern abs ((x i64)) i64 ! {io}) (defn main () i64 (abs -5))' > ext.prat
+  $ prat ext.prat && ./ext
+  [5]
+
+A single file leaves nothing behind but the binary; -k keeps the intermediate files:
+
+  $ test ! -e build && echo "no build directory"
+  no build directory
+  $ d=$(prat -k ext.prat 2>&1 | sed 's/^intermediate files kept in //') && ls "$d" && rm -r "$d"
+  ext.c
+  prat_rt.c
+  prat_rt.h
+  prat_rt.o

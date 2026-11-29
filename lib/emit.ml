@@ -62,9 +62,9 @@ let c_int n ty =
 
 let c_float f ty =
   let lit =
-    if Float.is_nan f then "NAN"
-    else if f = Float.infinity then "INFINITY"
-    else if f = Float.neg_infinity then "(-INFINITY)"
+    if Float.is_nan f then "__builtin_nan(\"\")"
+    else if f = Float.infinity then "__builtin_inf()"
+    else if f = Float.neg_infinity then "(-__builtin_inf())"
     else
       let s = Printf.sprintf "%.17g" f in
       if String.contains s '.' || String.contains s 'e' then s else s ^ ".0"
@@ -116,7 +116,7 @@ let variants_of = function
   | _ -> assert false
 
 let simple e = match e.desc with Int _ | Float _ | Bool _ | Str _ | Var _ | Temp _ -> true | _ -> false
-let alloc t = match t with TInt _ | TFloat _ | TBool | TUnit | TNever -> "GC_malloc_atomic" | _ -> "GC_malloc"
+let alloc t = match t with TInt _ | TFloat _ | TBool | TUnit | TNever -> "prat_rt_alloc_atomic" | _ -> "prat_rt_alloc"
 
 let literal e = match e.desc with Int _ | Float _ | Bool _ | Str _ | Temp _ -> true | _ -> false
 
@@ -174,7 +174,7 @@ let rec c_expr c_fn e =
         match (field, convert, x.ty) with
         | Some f, Some fn, TNamed (_, [ _; (TNamed (n, []) as et) ]) ->
             Printf.sprintf
-              "%s *prat_b = GC_malloc(sizeof(%s)); *prat_b = %s; prat_ret.u.%s.%s = prat_rt_error_new(%s(*prat_b), NULL, %d, prat_b); "
+              "%s *prat_b = prat_rt_alloc(sizeof(%s)); *prat_b = %s; prat_ret.u.%s.%s = prat_rt_error_new(%s(*prat_b), NULL, %d, prat_b); "
               (c_ty et) (c_ty et) payload (c_variant bad) (c_field f) (c_fn fn) (List.assoc n !error_ids)
         | Some f, _, _ -> Printf.sprintf "prat_ret.u.%s.%s = %s; " (c_variant bad) (c_field f) payload
         | None, _, _ -> ""
@@ -289,7 +289,7 @@ let rec c_expr c_fn e =
         List.map (fun x -> Printf.sprintf "prat_e = %s; prat_rt_vec_push(prat_vv, &prat_e); " (c_expr c_fn x)) es
       in
       Printf.sprintf "({ prat_vec prat_vv = prat_rt_vec_new(sizeof(%s), %d); %s prat_e; %sprat_vv; })" et
-        (if alloc (elem_ty e.ty) = "GC_malloc_atomic" then 1 else 0) et
+        (if alloc (elem_ty e.ty) = "prat_rt_alloc_atomic" then 1 else 0) et
         (String.concat "" pushes)
   | Call ("std/vec/push", [ v; x ]) ->
       Printf.sprintf "({ prat_vec prat_vv = %s; %s prat_e = %s; prat_rt_vec_push(prat_vv, &prat_e); (prat_unit)0; })"
@@ -302,7 +302,7 @@ let rec c_expr c_fn e =
   | Call ("std/vec/to-slice", [ v ]) ->
       let et = c_ty (elem_ty v.ty) in
       Printf.sprintf
-        "({ prat_vec prat_vv = %s; %s *prat_p = %s((size_t)prat_vv->len * sizeof(%s) + 1); if (prat_vv->len > 0) memcpy(prat_p, prat_vv->ptr, (size_t)prat_vv->len * sizeof(%s)); (%s){prat_p, prat_vv->len}; })"
+        "({ prat_vec prat_vv = %s; %s *prat_p = %s((size_t)prat_vv->len * sizeof(%s) + 1); if (prat_vv->len > 0) __builtin_memcpy(prat_p, prat_vv->ptr, (size_t)prat_vv->len * sizeof(%s)); (%s){prat_p, prat_vv->len}; })"
         (c_expr c_fn v) et (alloc (elem_ty v.ty)) et et (c_ty e.ty)
   | Call ("at", [ xs; i ]) when (match xs.ty with TVec _ -> true | _ -> false) ->
       Printf.sprintf
@@ -351,11 +351,11 @@ let rec c_expr c_fn e =
   | Make None -> (
       match e.ty with
       | TMap (kt, vt) -> c_map_new kt vt
-      | TVec t -> Printf.sprintf "prat_rt_vec_new(sizeof(%s), %d)" (c_ty t) (if alloc t = "GC_malloc_atomic" then 1 else 0)
+      | TVec t -> Printf.sprintf "prat_rt_vec_new(sizeof(%s), %d)" (c_ty t) (if alloc t = "prat_rt_alloc_atomic" then 1 else 0)
       | _ -> "prat_rt_buf_new()")
   | Make (Some n) ->
       Printf.sprintf
-        "({ int64_t prat_n = %s; if (prat_n < 0) prat_rt_bad_len(prat_n); size_t prat_sz = (size_t)prat_n * sizeof(%s); void *prat_m = %s(prat_sz + 1); memset(prat_m, 0, prat_sz); (%s){prat_m, prat_n}; })"
+        "({ int64_t prat_n = %s; if (prat_n < 0) prat_rt_bad_len(prat_n); size_t prat_sz = (size_t)prat_n * sizeof(%s); void *prat_m = %s(prat_sz + 1); __builtin_memset(prat_m, 0, prat_sz); (%s){prat_m, prat_n}; })"
         (c_expr c_fn n) (c_ty (elem_ty e.ty)) (alloc (elem_ty e.ty)) (c_ty e.ty)
   | Call ("at", [ xs; i ]) ->
       Printf.sprintf
@@ -426,9 +426,89 @@ let rec c_expr c_fn e =
   | Call (f, args) ->
       Printf.sprintf "%s(%s)" (c_fn f) (String.concat ", " (List.map (c_expr c_fn) args))
 
-let prelude =
+let runtime_h =
   {|#include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
+
+typedef uint8_t prat_unit;
+
+typedef struct { const uint8_t *ptr; int64_t len; } prat_str;
+
+prat_unit prat_rt_print(prat_str s);
+prat_unit prat_rt_println(prat_str s);
+bool prat_rt_str_eq(prat_str a, prat_str b);
+prat_str prat_rt_str_bytes(const uint8_t *s, int64_t n);
+prat_str prat_rt_str_i64(int64_t v);
+prat_str prat_rt_str_u64(uint64_t v);
+prat_str prat_rt_concat(int n, const prat_str *parts);
+typedef struct { uint8_t *ptr; int64_t len; int64_t cap; } prat_buf_data;
+
+typedef prat_buf_data *prat_buf;
+
+prat_buf prat_rt_buf_new(void);
+prat_unit prat_rt_buf_append(prat_buf b, prat_str s);
+prat_str prat_rt_buf_str(prat_buf b);
+prat_str prat_rt_str_float(double v, int max_prec, bool single);
+prat_str prat_rt_str_f64(double v);
+prat_str prat_rt_str_f32(float v);
+typedef struct {
+  uint8_t *keys;
+  uint8_t *vals;
+  uint8_t *state;
+  int64_t cap, len, used;
+  int32_t kind, ksize, vsize;
+} prat_map_data;
+
+typedef prat_map_data *prat_map;
+
+uint64_t prat_rt_hash(prat_map m, const void *k);
+bool prat_rt_key_eq(prat_map m, const void *a, const void *b);
+prat_map prat_rt_map_new(int32_t kind, int32_t ksize, int32_t vsize);
+int64_t prat_rt_map_slot(prat_map m, const void *k);
+void *prat_rt_map_find(prat_map m, const void *k);
+void prat_rt_map_insert(prat_map m, const void *k, const void *v);
+void prat_rt_map_grow(prat_map m);
+prat_unit prat_rt_map_put(prat_map m, const void *k, const void *v);
+prat_unit prat_rt_map_del(prat_map m, const void *k);
+int32_t prat_rt_decode(prat_str s, int64_t *k);
+prat_unit prat_rt_buf_append_rune(prat_buf b, int32_t r);
+void prat_rt_bad_sub(int64_t lo, int64_t hi, int64_t len);
+char *prat_rt_cstr(prat_str s);
+bool prat_rt_number_start(prat_str s);
+bool prat_rt_parse_f64(prat_str s, double *out);
+bool prat_rt_parse_i64(prat_str s, int64_t *out);
+typedef struct prat_error_data *prat_error;
+
+struct prat_error_data {
+  prat_str msg;
+  prat_error cause;
+  int32_t type_id;
+  void *payload;
+};
+
+prat_error prat_rt_error_new(prat_str msg, prat_error cause, int32_t id, void *payload);
+typedef struct {
+  uint8_t *ptr;
+  int64_t len, cap;
+  int32_t esize;
+  int32_t atomic;
+} prat_vec_data;
+
+typedef prat_vec_data *prat_vec;
+
+prat_vec prat_rt_vec_new(int32_t esize, int32_t atomic);
+void prat_rt_vec_push(prat_vec v, const void *e);
+void prat_rt_div_zero(void);
+void prat_rt_oob(int64_t i, int64_t len);
+void prat_rt_bad_len(int64_t n);
+void prat_rt_init(void);
+void *prat_rt_alloc(size_t n);
+void *prat_rt_alloc_atomic(size_t n);
+|}
+
+let runtime_c =
+  {|#include "prat_rt.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -436,41 +516,38 @@ let prelude =
 #include <errno.h>
 #include <gc.h>
 
-typedef uint8_t prat_unit;
-typedef struct { const uint8_t *ptr; int64_t len; } prat_str;
-
-static prat_unit prat_rt_print(prat_str s) {
+prat_unit prat_rt_print(prat_str s) {
   fwrite(s.ptr, 1, (size_t)s.len, stdout);
   return 0;
 }
 
-static prat_unit prat_rt_println(prat_str s) {
+prat_unit prat_rt_println(prat_str s) {
   prat_rt_print(s);
   fputc('\n', stdout);
   return 0;
 }
 
-static bool prat_rt_str_eq(prat_str a, prat_str b) {
+bool prat_rt_str_eq(prat_str a, prat_str b) {
   return a.len == b.len && memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
 }
 
-static prat_str prat_rt_str_bytes(const uint8_t *s, int64_t n) {
+prat_str prat_rt_str_bytes(const uint8_t *s, int64_t n) {
   uint8_t *p = GC_malloc_atomic(n > 0 ? (size_t)n : 1);
   if (n > 0) memcpy(p, s, (size_t)n);
   return (prat_str){p, n};
 }
 
-static prat_str prat_rt_str_i64(int64_t v) {
+prat_str prat_rt_str_i64(int64_t v) {
   char tmp[24];
   return prat_rt_str_bytes((const uint8_t *)tmp, snprintf(tmp, sizeof tmp, "%lld", (long long)v));
 }
 
-static prat_str prat_rt_str_u64(uint64_t v) {
+prat_str prat_rt_str_u64(uint64_t v) {
   char tmp[24];
   return prat_rt_str_bytes((const uint8_t *)tmp, snprintf(tmp, sizeof tmp, "%llu", (unsigned long long)v));
 }
 
-static prat_str prat_rt_concat(int n, const prat_str *parts) {
+prat_str prat_rt_concat(int n, const prat_str *parts) {
   int64_t len = 0;
   for (int i = 0; i < n; i++) len += parts[i].len;
   uint8_t *p = GC_malloc_atomic(len > 0 ? (size_t)len : 1);
@@ -482,14 +559,11 @@ static prat_str prat_rt_concat(int n, const prat_str *parts) {
   return (prat_str){p, len};
 }
 
-typedef struct { uint8_t *ptr; int64_t len; int64_t cap; } prat_buf_data;
-typedef prat_buf_data *prat_buf;
-
-static prat_buf prat_rt_buf_new(void) {
+prat_buf prat_rt_buf_new(void) {
   return GC_malloc(sizeof(prat_buf_data));
 }
 
-static prat_unit prat_rt_buf_append(prat_buf b, prat_str s) {
+prat_unit prat_rt_buf_append(prat_buf b, prat_str s) {
   if (b->len + s.len > b->cap) {
     int64_t cap = b->cap > 0 ? b->cap * 2 : 16;
     while (cap < b->len + s.len) cap *= 2;
@@ -503,11 +577,11 @@ static prat_unit prat_rt_buf_append(prat_buf b, prat_str s) {
   return 0;
 }
 
-static prat_str prat_rt_buf_str(prat_buf b) {
+prat_str prat_rt_buf_str(prat_buf b) {
   return prat_rt_str_bytes(b->ptr, b->len);
 }
 
-static prat_str prat_rt_str_float(double v, int max_prec, bool single) {
+prat_str prat_rt_str_float(double v, int max_prec, bool single) {
   char tmp[400];
   int n = 0;
   if (v != v) n = snprintf(tmp, sizeof tmp, "nan");
@@ -529,19 +603,11 @@ static prat_str prat_rt_str_float(double v, int max_prec, bool single) {
   return prat_rt_str_bytes((const uint8_t *)tmp, n);
 }
 
-static prat_str prat_rt_str_f64(double v) { return prat_rt_str_float(v, 17, false); }
-static prat_str prat_rt_str_f32(float v) { return prat_rt_str_float(v, 9, true); }
+prat_str prat_rt_str_f64(double v) { return prat_rt_str_float(v, 17, false); }
 
-typedef struct {
-  uint8_t *keys;
-  uint8_t *vals;
-  uint8_t *state;
-  int64_t cap, len, used;
-  int32_t kind, ksize, vsize;
-} prat_map_data;
-typedef prat_map_data *prat_map;
+prat_str prat_rt_str_f32(float v) { return prat_rt_str_float(v, 9, true); }
 
-static uint64_t prat_rt_hash(prat_map m, const void *k) {
+uint64_t prat_rt_hash(prat_map m, const void *k) {
   const uint8_t *p = k;
   int64_t n = m->ksize;
   if (m->kind == 1) {
@@ -554,12 +620,12 @@ static uint64_t prat_rt_hash(prat_map m, const void *k) {
   return h;
 }
 
-static bool prat_rt_key_eq(prat_map m, const void *a, const void *b) {
+bool prat_rt_key_eq(prat_map m, const void *a, const void *b) {
   if (m->kind == 1) return prat_rt_str_eq(*(const prat_str *)a, *(const prat_str *)b);
   return memcmp(a, b, (size_t)m->ksize) == 0;
 }
 
-static prat_map prat_rt_map_new(int32_t kind, int32_t ksize, int32_t vsize) {
+prat_map prat_rt_map_new(int32_t kind, int32_t ksize, int32_t vsize) {
   prat_map m = GC_malloc(sizeof(prat_map_data));
   m->kind = kind;
   m->ksize = ksize;
@@ -567,7 +633,7 @@ static prat_map prat_rt_map_new(int32_t kind, int32_t ksize, int32_t vsize) {
   return m;
 }
 
-static int64_t prat_rt_map_slot(prat_map m, const void *k) {
+int64_t prat_rt_map_slot(prat_map m, const void *k) {
   if (m->cap == 0) return -1;
   uint64_t mask = (uint64_t)m->cap - 1;
   for (uint64_t i = prat_rt_hash(m, k) & mask;; i = (i + 1) & mask) {
@@ -576,12 +642,12 @@ static int64_t prat_rt_map_slot(prat_map m, const void *k) {
   }
 }
 
-static void *prat_rt_map_find(prat_map m, const void *k) {
+void *prat_rt_map_find(prat_map m, const void *k) {
   int64_t i = prat_rt_map_slot(m, k);
   return i < 0 ? NULL : m->vals + i * m->vsize;
 }
 
-static void prat_rt_map_insert(prat_map m, const void *k, const void *v) {
+void prat_rt_map_insert(prat_map m, const void *k, const void *v) {
   uint64_t mask = (uint64_t)m->cap - 1;
   int64_t tomb = -1;
   uint64_t i = prat_rt_hash(m, k) & mask;
@@ -602,7 +668,7 @@ static void prat_rt_map_insert(prat_map m, const void *k, const void *v) {
   m->len++;
 }
 
-static void prat_rt_map_grow(prat_map m) {
+void prat_rt_map_grow(prat_map m) {
   prat_map_data old = *m;
   m->cap = old.cap == 0 ? 8 : (m->len + 1) * 4 <= old.cap ? old.cap : old.cap * 2;
   m->keys = GC_malloc((size_t)(m->cap * m->ksize));
@@ -615,13 +681,13 @@ static void prat_rt_map_grow(prat_map m) {
     if (old.state[i] == 1) prat_rt_map_insert(m, old.keys + i * m->ksize, old.vals + i * m->vsize);
 }
 
-static prat_unit prat_rt_map_put(prat_map m, const void *k, const void *v) {
+prat_unit prat_rt_map_put(prat_map m, const void *k, const void *v) {
   if ((m->used + 1) * 2 > m->cap) prat_rt_map_grow(m);
   prat_rt_map_insert(m, k, v);
   return 0;
 }
 
-static prat_unit prat_rt_map_del(prat_map m, const void *k) {
+prat_unit prat_rt_map_del(prat_map m, const void *k) {
   int64_t i = prat_rt_map_slot(m, k);
   if (i >= 0) {
     m->state[i] = 2;
@@ -630,7 +696,7 @@ static prat_unit prat_rt_map_del(prat_map m, const void *k) {
   return 0;
 }
 
-static int32_t prat_rt_decode(prat_str s, int64_t *k) {
+int32_t prat_rt_decode(prat_str s, int64_t *k) {
   const uint8_t *p = s.ptr + *k;
   int64_t left = s.len - *k;
   uint32_t c = p[0];
@@ -660,7 +726,7 @@ static int32_t prat_rt_decode(prat_str s, int64_t *k) {
   return (int32_t)c;
 }
 
-static prat_unit prat_rt_buf_append_rune(prat_buf b, int32_t r) {
+prat_unit prat_rt_buf_append_rune(prat_buf b, int32_t r) {
   uint32_t c = (uint32_t)r;
   if (r < 0 || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) c = 0xFFFD;
   uint8_t tmp[4];
@@ -687,24 +753,24 @@ static prat_unit prat_rt_buf_append_rune(prat_buf b, int32_t r) {
   return prat_rt_buf_append(b, (prat_str){tmp, n});
 }
 
-static void prat_rt_bad_sub(int64_t lo, int64_t hi, int64_t len) {
+void prat_rt_bad_sub(int64_t lo, int64_t hi, int64_t len) {
   fflush(stdout);
   fprintf(stderr, "substring [%lld, %lld) out of range for length %lld\n", (long long)lo, (long long)hi, (long long)len);
   exit(2);
 }
 
-static char *prat_rt_cstr(prat_str s) {
+char *prat_rt_cstr(prat_str s) {
   char *b = GC_malloc_atomic((size_t)s.len + 1);
   if (s.len > 0) memcpy(b, s.ptr, (size_t)s.len);
   b[s.len] = 0;
   return b;
 }
 
-static bool prat_rt_number_start(prat_str s) {
+bool prat_rt_number_start(prat_str s) {
   return s.len > 0 && !strchr(" \t\n\r\v\f", s.ptr[0]);
 }
 
-static bool prat_rt_parse_f64(prat_str s, double *out) {
+bool prat_rt_parse_f64(prat_str s, double *out) {
   if (!prat_rt_number_start(s)) return false;
   char *b = prat_rt_cstr(s), *end;
   double v = strtod(b, &end);
@@ -713,7 +779,7 @@ static bool prat_rt_parse_f64(prat_str s, double *out) {
   return true;
 }
 
-static bool prat_rt_parse_i64(prat_str s, int64_t *out) {
+bool prat_rt_parse_i64(prat_str s, int64_t *out) {
   if (!prat_rt_number_start(s)) return false;
   char *b = prat_rt_cstr(s), *end;
   errno = 0;
@@ -723,15 +789,7 @@ static bool prat_rt_parse_i64(prat_str s, int64_t *out) {
   return true;
 }
 
-typedef struct prat_error_data *prat_error;
-struct prat_error_data {
-  prat_str msg;
-  prat_error cause;
-  int32_t type_id;
-  void *payload;
-};
-
-static prat_error prat_rt_error_new(prat_str msg, prat_error cause, int32_t id, void *payload) {
+prat_error prat_rt_error_new(prat_str msg, prat_error cause, int32_t id, void *payload) {
   prat_error e = GC_malloc(sizeof(struct prat_error_data));
   if (cause) {
     prat_str parts[3] = {msg, {(const uint8_t *)": ", 2}, cause->msg};
@@ -744,22 +802,14 @@ static prat_error prat_rt_error_new(prat_str msg, prat_error cause, int32_t id, 
   return e;
 }
 
-typedef struct {
-  uint8_t *ptr;
-  int64_t len, cap;
-  int32_t esize;
-  int32_t atomic;
-} prat_vec_data;
-typedef prat_vec_data *prat_vec;
-
-static prat_vec prat_rt_vec_new(int32_t esize, int32_t atomic) {
+prat_vec prat_rt_vec_new(int32_t esize, int32_t atomic) {
   prat_vec v = GC_malloc(sizeof(prat_vec_data));
   v->esize = esize;
   v->atomic = atomic;
   return v;
 }
 
-static void prat_rt_vec_push(prat_vec v, const void *e) {
+void prat_rt_vec_push(prat_vec v, const void *e) {
   if (v->len == v->cap) {
     int64_t cap = v->cap > 0 ? v->cap * 2 : 8;
     uint8_t *p = v->atomic ? GC_malloc_atomic((size_t)(cap * v->esize)) : GC_malloc((size_t)(cap * v->esize));
@@ -771,24 +821,29 @@ static void prat_rt_vec_push(prat_vec v, const void *e) {
   v->len++;
 }
 
-static void prat_rt_div_zero(void) {
+void prat_rt_div_zero(void) {
   fflush(stdout);
   fprintf(stderr, "division by zero\n");
   exit(2);
 }
 
-static void prat_rt_oob(int64_t i, int64_t len) {
+void prat_rt_oob(int64_t i, int64_t len) {
   fflush(stdout);
   fprintf(stderr, "index %lld out of range for length %lld\n", (long long)i, (long long)len);
   exit(2);
 }
 
-static void prat_rt_bad_len(int64_t n) {
+void prat_rt_bad_len(int64_t n) {
   fflush(stdout);
   fprintf(stderr, "negative slice length %lld\n", (long long)n);
   exit(2);
 }
 
+void prat_rt_init(void) { GC_INIT(); }
+
+void *prat_rt_alloc(size_t n) { return GC_malloc(n); }
+
+void *prat_rt_alloc_atomic(size_t n) { return GC_malloc_atomic(n); }
 |}
 
 let rec types_in acc t =
@@ -882,7 +937,7 @@ let program decls =
   in
   if not has_main then error "missing (defn main () i64 ...)";
   let b = Buffer.create 1024 in
-  Buffer.add_string b prelude;
+  Buffer.add_string b "#include \"prat_rt.h\"\n\n";
   error_ids :=
     List.mapi (fun i (n, _) -> (n, i + 1))
       (List.filter_map (function Deferror { ty; fn } -> Some (ty, fn) | _ -> None) decls);
@@ -906,5 +961,5 @@ let program decls =
           Printf.bprintf b "\n%s {\n  return %s;\n}\n" (Option.get (header d)) (c_expr c_fn body)
       | Extern _ | Struct _ | Enum _ | Deferror _ -> ())
     decls;
-  Buffer.add_string b "\nint main(void) {\n  GC_INIT();\n  return (int)prat_main();\n}\n";
+  Buffer.add_string b "\nint main(void) {\n  prat_rt_init();\n  return (int)prat_main();\n}\n";
   Buffer.contents b
