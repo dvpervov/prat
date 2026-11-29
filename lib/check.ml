@@ -4,31 +4,35 @@ exception Error of string
 
 let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
 
-let show_ty = function
+let rec show_ty = function
   | TInt { signed; bits } -> (if signed then "i" else "u") ^ string_of_int bits
   | TBool -> "bool"
   | TUnit -> "unit"
   | TStr -> "str"
   | TNever -> "never"
+  | TSlice t -> "(slice " ^ show_ty t ^ ")"
 let show_tys ts = "(" ^ String.concat " " (List.map show_ty ts) ^ ")"
 
 let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at" ]
 
 let is_int = function TInt _ -> true | _ -> false
+
+let comparable = function TInt _ | TBool | TStr | TUnit -> true | _ -> false
 
 let builtin f ts =
   match ts with
   | [ a; b ] when is_int a && a = b && List.mem f arith -> Some a
   | [ a; b ] when is_int a && a = b && List.mem f comparison -> Some TBool
-  | [ a; b ] when a = b && List.mem f equality -> Some TBool
+  | [ a; b ] when a = b && comparable a && List.mem f equality -> Some TBool
   | [ TBool; TBool ] when List.mem f logic -> Some TBool
   | [ TBool ] when f = "not" -> Some TBool
   | [ TStr ] when f = "print" || f = "println" -> Some TUnit
-  | [ TStr ] when f = "len" -> Some i64
+  | [ (TStr | TSlice _) ] when f = "len" -> Some i64
+  | [ TSlice t; TInt _ ] when f = "at" -> Some t
   | _ -> None
 
 let mk desc ty = { Tast.desc; ty }
@@ -73,6 +77,26 @@ let rec infer sigs env (e : expr) : Tast.expr =
           (fun () -> infer sigs ((i, (lo.ty, false)) :: env) body)
       in
       mk (Tast.For (i, lo, hi, body)) TUnit
+  | SliceLit (t, es) ->
+      let es =
+        List.map
+          (fun e ->
+            let e = check sigs env e t in
+            if not (conforms e.ty t) then
+              error "slice element has type %s, expected %s" (show_ty e.ty) (show_ty t);
+            e)
+          es
+      in
+      mk (Tast.SliceLit es) (TSlice t)
+  | Make (t, n) ->
+      (match t with TSlice _ -> () | _ -> error "make needs a slice type, got %s" (show_ty t));
+      let n = check sigs env n i64 in
+      if not (conforms n.ty i64) then error "make length has type %s, expected i64" (show_ty n.ty);
+      mk (Tast.Make n) t
+  | Call ("at", [ xs; i ]) ->
+      let xs = infer sigs env xs in
+      let i = check sigs env i i64 in
+      call "at" [ xs; i ] (builtin_ty "at" [ xs.ty; i.ty ])
   | Break ->
       if !loop_depth = 0 then error "break outside of a loop";
       mk Tast.Break TNever
@@ -249,6 +273,8 @@ let rec calls (e : Tast.expr) =
   | As e | VarDecl (_, e) | Set (_, e) -> calls e
   | While (c, body) -> calls c @ calls body
   | For (_, lo, hi, body) -> calls lo @ calls hi @ calls body
+  | SliceLit es -> List.concat_map calls es
+  | Make n -> calls n
   | Break | Continue -> []
   | Return e -> calls e
 

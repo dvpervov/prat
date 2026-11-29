@@ -202,3 +202,35 @@ for:
   $ prat for.prat
   $ ./for
   [40]
+
+Slices:
+
+  $ cat > slices.prat <<'X'
+  > (defn sum ((xs (slice i64))) i64
+  >   (do (var s 0)
+  >       (for (i 0 (len xs)) (set s (+ s (at xs i))))
+  >       s))
+  > (defn small () (slice u8) (slice u8 1 2 3))
+  > (defn main () i64
+  >   (let ((a (slice i64 10 20 30))
+  >         (b (make (slice i64) 5))
+  >         (c (small))
+  >         (n (slice (slice str) (slice str "a" "bc") (slice str))))
+  >     (+ (sum a)
+  >        (+ (len b)
+  >           (+ (as i64 (at c 2))
+  >              (+ (sum b)
+  >                 (+ (len n) (len (at (at n 0) 1)))))))))
+  > X
+  $ prat slices.prat
+  $ ./slices
+  [72]
+
+Out-of-range indexing aborts:
+
+  $ printf '(defn main () i64 (do (println "before") (at (slice i64 1 2) 5)))' > oob.prat
+  $ prat oob.prat
+  $ ./oob
+  before
+  index 5 out of range for length 2
+  [2]

@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever
+type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -21,6 +21,8 @@ type expr =
   | Continue
   | Return of expr option
   | For of string * expr * expr * expr
+  | SliceLit of ty * expr list
+  | Make of ty * expr
 
 type decl =
   | Defn of {
@@ -42,12 +44,13 @@ exception Error of string
 let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
 let show = Sexp.to_string
 
-let ty_of_sexp : Sexp.t -> ty = function
+let rec ty_of_sexp : Sexp.t -> ty = function
   | Sym ("i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" as t) ->
       TInt { signed = t.[0] = 'i'; bits = int_of_string (String.sub t 1 (String.length t - 1)) }
   | Sym "bool" -> TBool
   | Sym "unit" -> TUnit
   | Sym "str" -> TStr
+  | List [ Sym "slice"; t ] -> TSlice (ty_of_sexp t)
   | s -> error "unknown type: %s" (show s)
 
 let param_of_sexp : Sexp.t -> string * ty = function
@@ -89,6 +92,10 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List [ Sym "for"; List [ Sym i; lo; hi ]; body ] ->
       For (i, expr_of_sexp lo, expr_of_sexp hi, expr_of_sexp body)
   | List (Sym "for" :: _) as s -> error "bad for: %s" (show s)
+  | List (Sym "slice" :: t :: es) -> SliceLit (ty_of_sexp t, List.map expr_of_sexp es)
+  | List (Sym "slice" :: _) as s -> error "bad slice: %s" (show s)
+  | List [ Sym "make"; t; n ] -> Make (ty_of_sexp t, expr_of_sexp n)
+  | List (Sym "make" :: _) as s -> error "bad make: %s" (show s)
   | List [ Sym "break" ] -> Break
   | List (Sym "break" :: _) as s -> error "bad break: %s" (show s)
   | List [ Sym "continue" ] -> Continue

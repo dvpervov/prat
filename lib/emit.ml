@@ -22,12 +22,21 @@ let is_c_ident s =
        (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false)
        s
 
+let rec mangle = function
+  | TInt { signed; bits } -> (if signed then "i" else "u") ^ string_of_int bits
+  | TBool -> "bool"
+  | TUnit | TNever -> "unit"
+  | TStr -> "str"
+  | TSlice t -> "slice_" ^ mangle t
+
 let c_ty = function
   | TInt { signed; bits } -> (if signed then "int" else "uint") ^ string_of_int bits ^ "_t"
   | TBool -> "bool"
-  | TUnit -> "prat_unit"
+  | TUnit | TNever -> "prat_unit"
   | TStr -> "prat_str"
-  | TNever -> "prat_unit"
+  | TSlice _ as t -> "prat_" ^ mangle t
+
+let elem_ty = function TSlice t -> t | _ -> assert false
 
 let c_uwork = function TInt { bits = 64; _ } -> "uint64_t" | _ -> "uint32_t"
 let c_var x = "v_" ^ escape x
@@ -89,6 +98,20 @@ let rec c_expr c_fn e =
       Printf.sprintf "({ %s; })" (String.concat "; " es)
   | VarDecl (x, init) -> Printf.sprintf "%s %s = %s" (c_ty init.ty) (c_var x) (c_expr c_fn init)
   | Set (x, v) -> Printf.sprintf "(%s = %s, (prat_unit)0)" (c_var x) (c_expr c_fn v)
+  | SliceLit [] -> Printf.sprintf "((%s){NULL, 0})" (c_ty e.ty)
+  | SliceLit es ->
+      let et = c_ty (elem_ty e.ty) in
+      let init = List.mapi (fun i x -> Printf.sprintf "prat_p[%d] = %s; " i (c_expr c_fn x)) es in
+      Printf.sprintf "({ %s *prat_p = GC_malloc(%d * sizeof(%s)); %s(%s){prat_p, %d}; })" et
+        (List.length es) et (String.concat "" init) (c_ty e.ty) (List.length es)
+  | Make n ->
+      Printf.sprintf
+        "({ int64_t prat_n = %s; if (prat_n < 0) prat_rt_bad_len(prat_n); (%s){GC_malloc((size_t)prat_n * sizeof(%s)), prat_n}; })"
+        (c_expr c_fn n) (c_ty e.ty) (c_ty (elem_ty e.ty))
+  | Call ("at", [ xs; i ]) ->
+      Printf.sprintf
+        "({ %s prat_s = %s; int64_t prat_i = (int64_t)%s; if ((uint64_t)prat_i >= (uint64_t)prat_s.len) prat_rt_oob(prat_i, prat_s.len); prat_s.ptr[prat_i]; })"
+        (c_ty xs.ty) (c_expr c_fn xs) (c_expr c_fn i)
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
   | Call ("print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
   | Call ("println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)
@@ -111,6 +134,8 @@ let prelude =
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <gc.h>
 
 typedef uint8_t prat_unit;
 typedef struct { const uint8_t *ptr; int64_t len; } prat_str;
@@ -130,7 +155,42 @@ static bool prat_rt_str_eq(prat_str a, prat_str b) {
   return a.len == b.len && memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
 }
 
+static void prat_rt_oob(int64_t i, int64_t len) {
+  fflush(stdout);
+  fprintf(stderr, "index %lld out of range for length %lld\n", (long long)i, (long long)len);
+  exit(2);
+}
+
+static void prat_rt_bad_len(int64_t n) {
+  fflush(stdout);
+  fprintf(stderr, "negative slice length %lld\n", (long long)n);
+  exit(2);
+}
+
 |}
+
+let children e =
+  match e.desc with
+  | Int _ | Bool _ | Str _ | Var _ | Break | Continue -> []
+  | As x | VarDecl (_, x) | Set (_, x) | Return x | Make x -> [ x ]
+  | If (c, a, b) -> [ c; a; b ]
+  | While (c, body) -> [ c; body ]
+  | For (_, lo, hi, body) -> [ lo; hi; body ]
+  | Let (bindings, body) -> List.map snd bindings @ [ body ]
+  | Do es | SliceLit es | Call (_, es) -> es
+
+let rec slice_types acc = function
+  | TSlice t as s -> if List.mem s acc then acc else s :: slice_types acc t
+  | _ -> acc
+
+let rec expr_slice_types acc e = List.fold_left expr_slice_types (slice_types acc e.ty) (children e)
+
+let decl_slice_types acc = function
+  | Defn { params; ret; body; _ } ->
+      expr_slice_types (List.fold_left slice_types acc (ret :: List.map snd params)) body
+  | Extern { params; ret; _ } -> List.fold_left slice_types acc (ret :: List.map snd params)
+
+let rec depth = function TSlice t -> 1 + depth t | _ -> 0
 
 let c_params = function
   | [] -> "void"
@@ -154,6 +214,11 @@ let program decls =
   if not has_main then error "missing (defn main () i64 ...)";
   let b = Buffer.create 1024 in
   Buffer.add_string b prelude;
+  List.fold_left decl_slice_types [] decls
+  |> List.sort (fun a b -> compare (depth a) (depth b))
+  |> List.iter (fun t ->
+         Printf.bprintf b "typedef struct { %s *ptr; int64_t len; } %s;\n" (c_ty (elem_ty t)) (c_ty t));
+  Buffer.add_string b "\n";
   List.iter (fun d -> Printf.bprintf b "%s;\n" (header d)) decls;
   List.iter
     (function
@@ -161,5 +226,5 @@ let program decls =
           Printf.bprintf b "\n%s {\n  return %s;\n}\n" (header d) (c_expr c_fn body)
       | Extern _ -> ())
     decls;
-  Buffer.add_string b "\nint main(void) {\n  return (int)prat_main();\n}\n";
+  Buffer.add_string b "\nint main(void) {\n  GC_INIT();\n  return (int)prat_main();\n}\n";
   Buffer.contents b

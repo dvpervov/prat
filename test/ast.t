@@ -72,3 +72,13 @@
   $ prat a.prat
   error: bad for: (for (i 0) (do))
   [1]
+
+  $ printf '(defn f () unit (do (slice)))' > a.prat
+  $ prat a.prat
+  error: bad slice: (slice)
+  [1]
+
+  $ printf '(defn f () unit (do (make (slice i64))))' > a.prat
+  $ prat a.prat
+  error: bad make: (make (slice i64))
+  [1]

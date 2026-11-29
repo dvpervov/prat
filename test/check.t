@@ -273,3 +273,35 @@ One namespace for functions and variables:
   $ prat a.prat
   error: in f: print is a built-in
   [1]
+
+Slices:
+
+  $ printf '(defn f () (slice i64) (slice i64 1 true))' > a.prat
+  $ prat a.prat
+  error: in f: slice element has type bool, expected i64
+  [1]
+
+  $ printf '(defn f () (slice u8) (slice u8 1 300))' > a.prat
+  $ prat a.prat
+  error: in f: 300 does not fit u8
+  [1]
+
+  $ printf '(defn f () i64 (make i64 3))' > a.prat
+  $ prat a.prat
+  error: in f: make needs a slice type, got i64
+  [1]
+
+  $ printf '(defn f ((xs i64)) i64 (at xs 0))' > a.prat
+  $ prat a.prat
+  error: in f: at cannot be applied to (i64 i64)
+  [1]
+
+  $ printf '(defn f ((xs (slice i64))) i64 (at xs true))' > a.prat
+  $ prat a.prat
+  error: in f: at cannot be applied to ((slice i64) bool)
+  [1]
+
+  $ printf '(defn f ((a (slice i64)) (b (slice i64))) bool (= a b))' > a.prat
+  $ prat a.prat
+  error: in f: = cannot be applied to ((slice i64) (slice i64))
+  [1]

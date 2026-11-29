@@ -17,6 +17,8 @@ and desc =
   | Continue
   | Return of expr
   | For of string * expr * expr * expr
+  | SliceLit of expr list
+  | Make of expr
 
 type decl =
   | Defn of {
