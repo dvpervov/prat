@@ -128,7 +128,7 @@ Expression-based. Illustrative syntax:
 
 ## Modules, projects and dependencies
 
-Designed, not implemented yet. Syntax is illustrative.
+Implemented: single-file rule, `project.prat` with targets and defaults, packages, root-relative qualified imports, cycle detection, `prat build [target]` into `build/<target>`. Not yet: aliases, selected imports, hiding, exports, abstract types, `vendor/`, `std`.
 
 ### Single files and projects
 
@@ -186,6 +186,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`, `at`, `sub`, `append-rune`.
 - Effect checking as described above.
 - Prelude (embedded in the compiler, `lib/prelude.ml`): `option`.
+- Projects and packages (see above): `lib/project.ml`, `lib/resolve.ml`, `lib/build.ml`.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
 
 ## Open questions

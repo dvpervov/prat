@@ -667,8 +667,9 @@ let program decls =
   let externs =
     List.filter_map (function Extern { name; _ } -> Some name | Defn _ | Struct _ | Enum _ -> None) decls
   in
-  List.iter (fun n -> if not (is_c_ident n) then error "extern %s is not a valid C name" n) externs;
-  let c_fn f = if List.mem f externs then f else "prat_" ^ escape f in
+  let c_name n = match String.rindex_opt n '/' with Some i -> String.sub n (i + 1) (String.length n - i - 1) | None -> n in
+  List.iter (fun n -> if not (is_c_ident (c_name n)) then error "extern %s is not a valid C name" n) externs;
+  let c_fn f = if List.mem f externs then c_name f else "prat_" ^ escape f in
   let header = function
     | Defn { name; params; ret; _ } | Extern { name; params; ret; _ } ->
         Some (Printf.sprintf "%s %s(%s)" (c_ty ret) (c_fn name) (c_params params))

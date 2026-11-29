@@ -676,7 +676,7 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
       if name <> "main" then check_effects decls warn name effects body;
       Tast.Defn { name; params; ret; effects; body }
 
-let program decls =
+let setup decls =
   let names = List.map decl_name decls in
   List.iter (fun n -> if List.mem n builtins then error "cannot redefine built-in %s" n) names;
   check_unique "function" names;
@@ -701,8 +701,19 @@ let program decls =
     List.iter (function _, TNamed (n, _) -> by_value (name :: seen) n | _ -> ()) (fields_of name)
   in
   List.iter (fun n -> by_value [] n) (List.map fst !structs @ List.map fst !enums);
-  let sigs = List.filter_map signature decls in
+  List.filter_map signature decls
+
+let program decls =
+  let sigs = setup decls in
   let warnings = ref [] in
   let warn w = warnings := w :: !warnings in
   let decls = List.map (check_decl sigs decls warn) decls in
   (decls, List.rev !warnings)
+
+let expr decls e expected =
+  let sigs = setup decls in
+  List.iter (fun d -> ignore (check_decl sigs decls ignore d)) decls;
+  let e = check sigs [] e expected in
+  if not (conforms e.ty expected) then
+    error "expected %s, got %s" (show_ty expected) (show_ty e.ty);
+  e
