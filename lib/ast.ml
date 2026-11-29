@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string * ty list
+type ty = TInt of { signed : bool; bits : int } | TFloat of int | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string * ty list
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -7,6 +7,7 @@ type effect = Io | Mut | Fail of string list | Label of string
 type expr =
   | Int of int64
   | Bool of bool
+  | Float of float
   | Str of string
   | Var of string
   | Call of string * expr list
@@ -59,6 +60,8 @@ let rec ty_of_sexp : Sexp.t -> ty = function
   | Sym ("i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" as t) ->
       TInt { signed = t.[0] = 'i'; bits = int_of_string (String.sub t 1 (String.length t - 1)) }
   | Sym "bool" -> TBool
+  | Sym "f32" -> TFloat 32
+  | Sym "f64" -> TFloat 64
   | Sym "unit" -> TUnit
   | Sym "str" -> TStr
   | Sym "buf" -> TBuf
@@ -86,6 +89,7 @@ let effect_of_sexp : Sexp.t -> effect = function
 
 let rec expr_of_sexp : Sexp.t -> expr = function
   | Int n -> Int n
+  | Float f -> Float f
   | Str s -> Str s
   | Sym "true" -> Bool true
   | Sym "false" -> Bool false

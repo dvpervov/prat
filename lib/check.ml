@@ -6,6 +6,7 @@ let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
 
 let rec show_ty = function
   | TInt { signed; bits } -> (if signed then "i" else "u") ^ string_of_int bits
+  | TFloat bits -> "f" ^ string_of_int bits
   | TBool -> "bool"
   | TUnit -> "unit"
   | TStr -> "str"
@@ -24,13 +25,14 @@ let logic = [ "and"; "or" ]
 let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append" ]
 
 let is_int = function TInt _ -> true | _ -> false
+let is_num = function TInt _ | TFloat _ -> true | _ -> false
 
-let comparable = function TInt _ | TBool | TStr | TUnit -> true | _ -> false
+let comparable = function TInt _ | TFloat _ | TBool | TStr | TUnit -> true | _ -> false
 
 let builtin f ts =
   match ts with
-  | [ a; b ] when is_int a && a = b && List.mem f arith -> Some a
-  | [ a; b ] when is_int a && a = b && List.mem f comparison -> Some TBool
+  | [ a; b ] when is_num a && a = b && List.mem f arith && (f <> "%" || is_int a) -> Some a
+  | [ a; b ] when is_num a && a = b && List.mem f comparison -> Some TBool
   | [ a; b ] when a = b && comparable a && List.mem f equality -> Some TBool
   | [ TBool; TBool ] when List.mem f logic -> Some TBool
   | [ TBool ] when f = "not" -> Some TBool
@@ -38,7 +40,7 @@ let builtin f ts =
   | [ (TStr | TSlice _ | TBuf) ] when f = "len" -> Some i64
   | [ TBuf; TStr ] when f = "append" -> Some TUnit
   | [ TSlice t; TInt _ ] when f = "at" -> Some t
-  | [ (TInt _ | TBool | TStr | TBuf) ] when f = "str" -> Some TStr
+  | [ (TInt _ | TFloat _ | TBool | TStr | TBuf) ] when f = "str" -> Some TStr
   | ts when f = "concat" && List.for_all (( = ) TStr) ts -> Some TStr
   | _ -> None
 
@@ -193,6 +195,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
         error "return value has type %s, expected %s" (show_ty e.ty) (show_ty !current_ret);
       mk (Tast.Return e) TNever
   | Int n -> mk (Tast.Int n) i64
+  | Float f -> mk (Tast.Float f) (TFloat 64)
   | Bool b -> mk (Tast.Bool b) TBool
   | Str s -> mk (Tast.Str s) TStr
   | Var x when split_variant x <> None -> construct sigs env x [] None
@@ -227,7 +230,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | Do es -> do_block sigs env es None
   | As (t, e) ->
       let e = infer sigs env e in
-      if not (is_int e.ty && is_int t) then
+      if not (is_num e.ty && is_num t) then
         error "cannot convert %s to %s" (show_ty e.ty) (show_ty t);
       mk (Tast.As e) t
   | Call (f, [ a; b ]) when List.mem f builtins ->
@@ -278,10 +281,13 @@ let rec infer sigs env (e : expr) : Tast.expr =
 
 and check sigs env (e : expr) (expected : ty) : Tast.expr =
   match e with
+  | Int n when (match expected with TFloat _ -> true | _ -> false) ->
+      mk (Tast.Float (Int64.to_float n)) expected
+  | Float f when (match expected with TFloat _ -> true | _ -> false) -> mk (Tast.Float f) expected
   | Int n when is_int expected ->
       if not (fits n expected) then error "%Ld does not fit %s" n (show_ty expected);
       mk (Tast.Int n) expected
-  | Call (f, [ a; b ]) when List.mem f arith && is_int expected ->
+  | Call (f, [ a; b ]) when List.mem f arith && is_num expected && (f <> "%" || is_int expected) ->
       let a = check sigs env a expected and b = check sigs env b expected in
       call f [ a; b ] (builtin_ty f [ a.ty; b.ty ])
   | If (c, a, b) -> if_ sigs env c (check sigs env a expected) (check sigs env b expected)

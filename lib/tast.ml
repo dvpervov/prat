@@ -3,6 +3,7 @@ type expr = { desc : desc; ty : Ast.ty }
 and desc =
   | Int of int64
   | Bool of bool
+  | Float of float
   | Str of string
   | Var of string
   | Call of string * expr list
@@ -47,7 +48,7 @@ type decl =
 
 let children e =
   match e.desc with
-  | Int _ | Bool _ | Str _ | Var _ | Temp _ | Break | Continue -> []
+  | Int _ | Float _ | Bool _ | Str _ | Var _ | Temp _ | Break | Continue -> []
   | As x | VarDecl (_, x) | Set (_, x) | Return x | Make (Some x) | Field (x, _) | SetField (_, _, x) -> [ x ]
   | Construct fields | Variant (_, fields) -> List.map snd fields
   | Match (e, arms) -> e :: List.map (fun (_, _, body) -> body) arms

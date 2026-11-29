@@ -24,6 +24,7 @@ let is_c_ident s =
 
 let rec mangle = function
   | TInt { signed; bits } -> (if signed then "i" else "u") ^ string_of_int bits
+  | TFloat bits -> "f" ^ string_of_int bits
   | TBool -> "bool"
   | TUnit | TNever -> "unit"
   | TStr -> "str"
@@ -33,6 +34,8 @@ let rec mangle = function
 
 let c_ty = function
   | TInt { signed; bits } -> (if signed then "int" else "uint") ^ string_of_int bits ^ "_t"
+  | TFloat 32 -> "float"
+  | TFloat _ -> "double"
   | TBool -> "bool"
   | TUnit | TNever -> "prat_unit"
   | TStr -> "prat_str"
@@ -49,6 +52,17 @@ let c_field f = "f_" ^ escape f
 let c_int n ty =
   let lit = if n = Int64.min_int then "INT64_MIN" else Printf.sprintf "INT64_C(%Ld)" n in
   if ty = i64 then lit else Printf.sprintf "((%s)%s)" (c_ty ty) lit
+
+let c_float f ty =
+  let lit =
+    if Float.is_nan f then "NAN"
+    else if f = Float.infinity then "INFINITY"
+    else if f = Float.neg_infinity then "(-INFINITY)"
+    else
+      let s = Printf.sprintf "%.17g" f in
+      if String.contains s '.' || String.contains s 'e' then s else s ^ ".0"
+  in
+  Printf.sprintf "((%s)%s)" (c_ty ty) lit
 
 let c_str s =
   let b = Buffer.create (String.length s + 16) in
@@ -162,7 +176,18 @@ let rec c_expr c_fn e =
       Printf.sprintf "({ %s prat_m = %s; %s prat_r; %s prat_r; })" (c_ty m.ty) (c_expr c_fn m)
         (c_ty e.ty) (String.concat " else " (List.mapi arm arms))
   | Int n -> c_int n e.ty
-  | As x -> Printf.sprintf "((%s)%s)" (c_ty e.ty) (c_expr c_fn x)
+  | Float f -> c_float f e.ty
+  | As x -> (
+      match (x.ty, e.ty) with
+      | TFloat _, TInt { signed; bits } ->
+          let lo, hi =
+            if signed then (Printf.sprintf "INT%d_MIN" bits, Printf.sprintf "INT%d_MAX" bits)
+            else ("0", Printf.sprintf "UINT%d_MAX" bits)
+          in
+          Printf.sprintf
+            "({ double prat_f = (double)%s; prat_f != prat_f ? (%s)0 : prat_f <= (double)%s ? (%s)%s : prat_f >= (double)%s ? (%s)%s : (%s)prat_f; })"
+            (c_expr c_fn x) (c_ty e.ty) lo (c_ty e.ty) lo hi (c_ty e.ty) hi (c_ty e.ty)
+      | _ -> Printf.sprintf "((%s)%s)" (c_ty e.ty) (c_expr c_fn x))
   | Bool b -> if b then "true" else "false"
   | Str s -> c_str s
   | Var x -> c_var x
@@ -219,6 +244,8 @@ let rec c_expr c_fn e =
       | TInt { signed = true; _ } -> Printf.sprintf "prat_rt_str_i64(%s)" (c_expr c_fn a)
       | TInt { signed = false; _ } -> Printf.sprintf "prat_rt_str_u64(%s)" (c_expr c_fn a)
       | TBool -> Printf.sprintf "(%s ? %s : %s)" (c_expr c_fn a) (c_str "true") (c_str "false")
+      | TFloat 32 -> Printf.sprintf "prat_rt_str_f32(%s)" (c_expr c_fn a)
+      | TFloat _ -> Printf.sprintf "prat_rt_str_f64(%s)" (c_expr c_fn a)
       | TBuf -> Printf.sprintf "prat_rt_buf_str(%s)" (c_expr c_fn a)
       | _ -> c_expr c_fn a)
   | Call ("concat", parts) ->
@@ -237,6 +264,8 @@ let rec c_expr c_fn e =
       Printf.sprintf "prat_rt_str_eq(%s, %s)" (c_expr c_fn a) (c_expr c_fn b)
   | Call ("!=", [ a; b ]) when a.ty = TStr ->
       Printf.sprintf "(!prat_rt_str_eq(%s, %s))" (c_expr c_fn a) (c_expr c_fn b)
+  | Call (op, [ a; b ]) when List.mem_assoc op wrapping && not (Check.is_int a.ty) ->
+      Printf.sprintf "(%s %s %s)" (c_expr c_fn a) op (c_expr c_fn b)
   | Call (op, [ a; b ]) when List.mem_assoc op wrapping ->
       let u = c_uwork a.ty in
       Printf.sprintf "((%s)((%s)%s %s (%s)%s))" (c_ty a.ty) u (c_expr c_fn a)
@@ -252,6 +281,7 @@ let prelude =
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 #include <gc.h>
 
 typedef uint8_t prat_unit;
@@ -324,6 +354,24 @@ static prat_unit prat_rt_buf_append(prat_buf b, prat_str s) {
 static prat_str prat_rt_buf_str(prat_buf b) {
   return prat_rt_str_bytes(b->ptr, b->len);
 }
+
+static prat_str prat_rt_str_float(double v, int max_prec, bool single) {
+  char tmp[40];
+  int n = 0;
+  if (v != v) n = snprintf(tmp, sizeof tmp, "nan");
+  else if (isinf(v)) n = snprintf(tmp, sizeof tmp, v > 0 ? "inf" : "-inf");
+  else {
+    for (int prec = 1; prec <= max_prec; prec++) {
+      n = snprintf(tmp, sizeof tmp, "%.*g", prec, v);
+      if (single ? strtof(tmp, NULL) == (float)v : strtod(tmp, NULL) == v) break;
+    }
+    if (!strpbrk(tmp, ".e")) n += snprintf(tmp + n, sizeof tmp - n, ".0");
+  }
+  return prat_rt_str_bytes((const uint8_t *)tmp, n);
+}
+
+static prat_str prat_rt_str_f64(double v) { return prat_rt_str_float(v, 17, false); }
+static prat_str prat_rt_str_f32(float v) { return prat_rt_str_float(v, 9, true); }
 
 static void prat_rt_oob(int64_t i, int64_t len) {
   fflush(stdout);

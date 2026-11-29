@@ -46,8 +46,10 @@ Separate **decisions** from **implementation**.
 - `buf`: growable byte buffer for building strings; a reference, so copies share it.
 - Equality: nominal for named types, structural for unnamed (like Go).
 - Monomorphic code. Generic enums are built in: `(defenum (option T) ...)`, used as `(option i64)`, monomorphized per instantiation. Other generics are meant to be meta functions (e.g. `(vec i64)`), memoized.
-- Integer literals take their type from context (default `i64`) and are range-checked.
-- Conversions are explicit only: `(as T e)` between integer types; the operand's type is inferred, and the value truncates.
+- Integer literals take their type from context (default `i64`) and are range-checked; where a float is expected they become floats.
+- Float literals default to `f64`, `f32` where expected. `%` is integer-only; `=` on floats follows IEEE (NaN ≠ NaN).
+- Conversions are explicit only: `(as T e)` between numeric types; the operand's type is inferred. Integer narrowing truncates; float → int saturates (NaN → 0), like Rust.
+- `(str x)` on floats prints the shortest round-trip decimal; whole numbers end in `.0`.
 - Integer arithmetic wraps for every width.
 - `unit` is a one-byte dummy value in C.
 
@@ -124,7 +126,7 @@ Expression-based. Illustrative syntax:
 
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
 
-- Types: integers, `bool`, `unit`, `str`, `buf`, slices, structs, enums, `never` (internal).
+- Types: integers, `f32`, `f64`, `bool`, `unit`, `str`, `buf`, slices, structs, enums, `never` (internal).
 - Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
 - String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`.
 - Effect checking as described above.
@@ -138,6 +140,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Minimal meta API; meta code purity and capabilities (e.g. restricted file reads).
 - Static ↔ meta value mapping (for testing bodies against specs).
 - Dependencies (Go-style).
+- Exponent syntax for float literals (`1e20`).
 - Generic structs; whether `option`/`result` should ship in a standard prelude.
 - Nested patterns and equality on enums.
 - Structs: recursive structs (need pointers), equality, default field values, writing a field of a slice element.

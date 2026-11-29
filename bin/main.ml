@@ -13,4 +13,4 @@ let () =
   let base = Filename.remove_extension path in
   let c_path = base ^ ".c" in
   Out_channel.with_open_bin c_path (fun oc -> output_string oc c);
-  exit (Sys.command (Filename.quote_command "cc" [ "-O2"; c_path; "-o"; base; "-lgc" ]))
+  exit (Sys.command (Filename.quote_command "cc" [ "-O2"; c_path; "-o"; base; "-lgc"; "-lm" ]))
