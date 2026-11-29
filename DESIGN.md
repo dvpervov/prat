@@ -44,6 +44,7 @@ Separate **decisions** from **implementation**.
 - `never`: bottom type of `break`, `continue` and `return`; fits any expected type. Not writable in source yet.
 - Strings: Go-style. `str` is an immutable `{ptr, len}`, UTF-8 by convention; conversions copy.
 - `buf`: growable byte buffer for building strings; a reference, so copies share it.
+- `(map K V)`: built-in hash map (like Go); a reference, so copies share it. Keys: integers, `bool`, `str` (no floats). Iteration order is unspecified.
 - Equality: nominal for named types, structural for unnamed (like Go).
 - Monomorphic code. Generic enums are built in: `(defenum (option T) ...)`, used as `(option i64)`, monomorphized per instantiation. Other generics are meant to be meta functions (e.g. `(vec i64)`), memoized.
 - Integer literals take their type from context (default `i64`) and are range-checked; where a float is expected they become floats.
@@ -68,7 +69,8 @@ Expression-based. Illustrative syntax:
 (for (i lo hi) body)  (for (x xs) body)
 (do e1 ... en)
 (return e)  (return)
-(new T e)  (make (slice T) n)  (make buf)  (slice T e ...)
+(new T e)  (make (slice T) n)  (make buf)  (make (map K V))  (slice T e ...)  (map K V (k v) ...)
+(get m k)  (put m k v)  (del m k)  (for (k v m) body)
 (. s field)  (at xs i)  (set (at xs i) v)  (set (. s field) v)
 (defstruct point (x i64) (y i64))
 (point 1 2)  (point :y 2 :x 1)
@@ -102,6 +104,7 @@ Expression-based. Illustrative syntax:
 - `(str x)` converts integers, `bool` (`true`/`false`) and `buf` to a new string.
 - `(concat s ...)` joins strings with a single allocation.
 - `(append b s)` appends a string to a `buf`.
+- `(get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for (k v m) ...)` is told apart from a range `for` by the type of `m`. Changing a map while iterating over it is unspecified.
 - `(return)` is allowed only in functions returning `unit`.
 - Operators are calls to built-ins, all binary except `not`: `+ - * / %`, `< <= > >=`, `= !=`, `and or not`.
 - String built-ins: `print`, `println`, `len`. `=` on strings compares bytes.
@@ -126,10 +129,11 @@ Expression-based. Illustrative syntax:
 
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
 
-- Types: integers, `f32`, `f64`, `bool`, `unit`, `str`, `buf`, slices, structs, enums, `never` (internal).
+- Types: integers, `f32`, `f64`, `bool`, `unit`, `str`, `buf`, slices, maps, structs, enums, `never` (internal).
 - Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
 - String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`.
 - Effect checking as described above.
+- Prelude (embedded in the compiler, `lib/prelude.ml`): `option`.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
 
 ## Open questions
@@ -141,7 +145,8 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Static ↔ meta value mapping (for testing bodies against specs).
 - Dependencies (Go-style).
 - Exponent syntax for float literals (`1e20`).
-- Generic structs; whether `option`/`result` should ship in a standard prelude.
+- Generic structs; whether `result` should join `option` in the prelude.
+- Zero `map` values (e.g. inside `(make (slice (map K V)) n)`) are null references, like `buf`.
 - Nested patterns and equality on enums.
 - Structs: recursive structs (need pointers), equality, default field values, writing a field of a slice element.
 - Zero `buf` values (e.g. inside `(make (slice buf) n)`) are null references.

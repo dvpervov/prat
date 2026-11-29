@@ -22,6 +22,8 @@ and desc =
   | ForEach of string * expr * expr
   | SliceLit of expr list
   | Make of expr option
+  | MapLit of (expr * expr) list
+  | ForMap of string * string * expr * expr
   | Temp of int
   | Construct of (string * expr) list
   | Field of expr * string
@@ -56,6 +58,7 @@ let children e =
   | If (a, b, c) | SetAt (a, b, c) -> [ a; b; c ]
   | While (c, body) -> [ c; body ]
   | For (_, lo, hi, body) -> [ lo; hi; body ]
-  | ForEach (_, xs, body) -> [ xs; body ]
+  | ForEach (_, xs, body) | ForMap (_, _, xs, body) -> [ xs; body ]
+  | MapLit pairs -> List.concat_map (fun (k, v) -> [ k; v ]) pairs
   | Let (bindings, body) -> List.map snd bindings @ [ body ]
   | Do es | SliceLit es | Call (_, es) -> es

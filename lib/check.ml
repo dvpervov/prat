@@ -13,6 +13,7 @@ let rec show_ty = function
   | TNever -> "never"
   | TSlice t -> "(slice " ^ show_ty t ^ ")"
   | TBuf -> "buf"
+  | TMap (k, v) -> "(map " ^ show_ty k ^ " " ^ show_ty v ^ ")"
   | TNamed (n, []) -> n
   | TNamed (n, args) -> "(" ^ n ^ " " ^ String.concat " " (List.map show_ty args) ^ ")"
 
@@ -22,7 +23,7 @@ let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append"; "get"; "put"; "del" ]
 
 let is_int = function TInt _ -> true | _ -> false
 let is_num = function TInt _ | TFloat _ -> true | _ -> false
@@ -37,7 +38,7 @@ let builtin f ts =
   | [ TBool; TBool ] when List.mem f logic -> Some TBool
   | [ TBool ] when f = "not" -> Some TBool
   | [ TStr ] when f = "print" || f = "println" -> Some TUnit
-  | [ (TStr | TSlice _ | TBuf) ] when f = "len" -> Some i64
+  | [ (TStr | TSlice _ | TBuf | TMap _) ] when f = "len" -> Some i64
   | [ TBuf; TStr ] when f = "append" -> Some TUnit
   | [ TSlice t; TInt _ ] when f = "at" -> Some t
   | [ (TInt _ | TFloat _ | TBool | TStr | TBuf) ] when f = "str" -> Some TStr
@@ -64,6 +65,13 @@ let enums : (string * (string list * (string * (string * ty) list) list)) list r
 
 let rec check_ty ?(params = []) = function
   | TSlice t -> check_ty ~params t
+  | TMap (k, v) ->
+      (match k with
+      | TInt _ | TBool | TStr -> ()
+      | TNamed (p, []) when List.mem p params -> ()
+      | k -> error "map keys must be integers, bool or str, got %s" (show_ty k));
+      check_ty ~params k;
+      check_ty ~params v
   | TNamed (p, []) when List.mem p params -> ()
   | TNamed (n, args) -> (
       List.iter (check_ty ~params) args;
@@ -79,6 +87,7 @@ let rec subst params args = function
   | TNamed (p, []) when List.mem p params -> List.assoc p (List.combine params args)
   | TNamed (n, ts) -> TNamed (n, List.map (subst params args) ts)
   | TSlice t -> TSlice (subst params args t)
+  | TMap (k, v) -> TMap (subst params args k, subst params args v)
   | t -> t
 
 let rec unify params pattern actual binds =
@@ -130,6 +139,20 @@ let rec infer sigs env (e : expr) : Tast.expr =
       incr loop_depth;
       let body = Fun.protect ~finally:(fun () -> decr loop_depth) (fun () -> infer sigs env body) in
       mk (Tast.While (c, body)) TUnit
+  | For (k, Var v, m, body)
+    when match infer sigs env m with { ty = TMap _; _ } -> true | _ | (exception Error _) -> false ->
+      local_name sigs env k;
+      local_name sigs env v;
+      if k = v then error "%s is already defined" v;
+      let m = infer sigs env m in
+      let kt, vt = match m.ty with TMap (kt, vt) -> (kt, vt) | _ -> assert false in
+      incr loop_depth;
+      let body =
+        Fun.protect
+          ~finally:(fun () -> decr loop_depth)
+          (fun () -> infer sigs ((v, (vt, false)) :: (k, (kt, false)) :: env) body)
+      in
+      mk (Tast.ForMap (k, v, m, body)) TUnit
   | For (i, lo, hi, body) ->
       local_name sigs env i;
       let (lo : Tast.expr), (hi : Tast.expr) = pair sigs env lo hi in
@@ -174,6 +197,36 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | Make ((TSlice _ as t), None) -> error "make %s needs a length" (show_ty t)
   | Make (TBuf, None) -> mk (Tast.Make None) TBuf
   | Make (TBuf, Some _) -> error "make buf takes no length"
+  | Make ((TMap _ as t), None) ->
+      check_ty t;
+      mk (Tast.Make None) t
+  | Make ((TMap _ as t), Some _) -> error "make %s takes no length" (show_ty t)
+  | MapLit (kt, vt, pairs) ->
+      let t = TMap (kt, vt) in
+      check_ty t;
+      let typed want what e =
+        let e = check sigs env e want in
+        if not (conforms e.ty want) then
+          error "map %s has type %s, expected %s" what (show_ty e.ty) (show_ty want);
+        e
+      in
+      mk (Tast.MapLit (List.map (fun (k, v) -> (typed kt "key" k, typed vt "value" v)) pairs)) t
+  | Call (("get" | "put" | "del") as f, m :: rest) -> (
+      let m = infer sigs env m in
+      match (m.ty, f, rest) with
+      | TMap (kt, vt), ("get" | "del"), [ k ] ->
+          let k = check sigs env k kt in
+          if not (conforms k.ty kt) then error "%s cannot be applied to %s" f (show_tys [ m.ty; k.ty ]);
+          call f [ m; k ] (if f = "get" then TNamed ("option", [ vt ]) else TUnit)
+      | TMap (kt, vt), "put", [ k; v ] ->
+          let k = check sigs env k kt in
+          let v = check sigs env v vt in
+          if not (conforms k.ty kt && conforms v.ty vt) then
+            error "put cannot be applied to %s" (show_tys [ m.ty; k.ty; v.ty ]);
+          call f [ m; k; v ] TUnit
+      | _ ->
+          let rest = List.map (infer sigs env) rest in
+          error "%s cannot be applied to %s" f (show_tys (m.ty :: List.map (fun (a : Tast.expr) -> a.ty) rest)))
   | Make (t, _) -> error "cannot make %s" (show_ty t)
   | Call ("at", [ xs; i ]) ->
       let xs = infer sigs env xs in
@@ -509,7 +562,7 @@ let rec fresh_names (e : Tast.expr) =
     | Let (bindings, _) ->
         List.filter_map
           (fun (x, (init : Tast.expr)) ->
-            match init.desc with Make _ | SliceLit _ -> Some x | _ -> None)
+            match init.desc with Make _ | SliceLit _ | MapLit _ -> Some x | _ -> None)
           bindings
     | _ -> []
   in
@@ -519,6 +572,8 @@ let rec uses fresh (e : Tast.expr) =
   let here =
     match e.desc with
     | Call ("append", { desc = Var x; _ } :: _) when List.mem x fresh -> []
+    | Call (("put" | "del"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
+    | Call (("put" | "del"), _) -> [ `Write "writing to a map" ]
     | Call ("append", _) -> [ `Write "appending to a buf" ]
     | Call (f, _) -> [ `Call f ]
     | SetAt ({ desc = Var x; _ }, _, _) when List.mem x fresh -> []

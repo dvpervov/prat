@@ -30,6 +30,7 @@ let rec mangle = function
   | TStr -> "str"
   | TSlice t -> "slice_" ^ mangle t
   | TBuf -> "buf"
+  | TMap (k, v) -> "map_" ^ mangle k ^ "_" ^ mangle v
   | TNamed (n, args) -> "s_" ^ escape n ^ String.concat "" (List.map (fun a -> "_" ^ mangle a) args)
 
 let c_ty = function
@@ -41,6 +42,7 @@ let c_ty = function
   | TStr -> "prat_str"
   | TSlice _ as t -> "prat_" ^ mangle t
   | TBuf -> "prat_buf"
+  | TMap _ -> "prat_map"
   | TNamed _ as t -> "prat_" ^ mangle t
 
 let elem_ty = function TSlice t -> t | _ -> assert false
@@ -108,8 +110,11 @@ let variants_of = function
 
 let simple e = match e.desc with Int _ | Bool _ | Str _ | Var _ | Temp _ -> true | _ -> false
 
+let c_map_new kt vt =
+  Printf.sprintf "prat_rt_map_new(%d, sizeof(%s), sizeof(%s))" (if kt = TStr then 1 else 0) (c_ty kt) (c_ty vt)
+
 let needs_temps f args =
-  f <> "and" && f <> "or" && List.length (List.filter (fun a -> not (simple a)) args) >= 2
+  not (List.mem f [ "and"; "or"; "get"; "put"; "del" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
 
 let rec c_expr c_fn e =
   match e.desc with
@@ -204,6 +209,35 @@ let rec c_expr c_fn e =
       Printf.sprintf
         "({ %s prat_lo = %s; %s prat_hi = %s; for (%s %s = prat_lo; %s < prat_hi; %s++) { %s; } (prat_unit)0; })"
         t (c_expr c_fn lo) t (c_expr c_fn hi) t v v v (c_expr c_fn body)
+  | ForMap (k, v, m, body) ->
+      let kt, vt = match m.ty with TMap (kt, vt) -> (c_ty kt, c_ty vt) | _ -> assert false in
+      Printf.sprintf
+        "({ prat_map prat_mp = %s; for (int64_t prat_k = 0; prat_k < prat_mp->cap; prat_k++) { if (prat_mp->state[prat_k] != 1) continue; %s %s = ((%s *)prat_mp->keys)[prat_k]; %s %s = ((%s *)prat_mp->vals)[prat_k]; %s; } (prat_unit)0; })"
+        (c_expr c_fn m) kt (c_var k) kt vt (c_var v) vt (c_expr c_fn body)
+  | MapLit pairs ->
+      let kt, vt = match e.ty with TMap (kt, vt) -> (kt, vt) | _ -> assert false in
+      let puts =
+        List.map
+          (fun (k, v) ->
+            Printf.sprintf "prat_k = %s; prat_val = %s; prat_rt_map_put(prat_mp, &prat_k, &prat_val); "
+              (c_expr c_fn k) (c_expr c_fn v))
+          pairs
+      in
+      Printf.sprintf "({ prat_map prat_mp = %s; %s prat_k; %s prat_val; %sprat_mp; })" (c_map_new kt vt)
+        (c_ty kt) (c_ty vt) (String.concat "" puts)
+  | Call ("get", [ m; k ]) ->
+      let vt = match m.ty with TMap (_, vt) -> vt | _ -> assert false in
+      Printf.sprintf
+        "({ prat_map prat_mp = %s; %s prat_k = %s; %s *prat_p = prat_rt_map_find(prat_mp, &prat_k); %s prat_o; if (prat_p) { prat_o.tag = %d; prat_o.u.%s.%s = *prat_p; } else { prat_o.tag = %d; } prat_o; })"
+        (c_expr c_fn m) (c_ty k.ty) (c_expr c_fn k) (c_ty vt) (c_ty e.ty) (tag_of "option" "some")
+        (c_variant "some") (c_field "value") (tag_of "option" "none")
+  | Call ("put", [ m; k; v ]) ->
+      Printf.sprintf
+        "({ prat_map prat_mp = %s; %s prat_k = %s; %s prat_val = %s; prat_rt_map_put(prat_mp, &prat_k, &prat_val); (prat_unit)0; })"
+        (c_expr c_fn m) (c_ty k.ty) (c_expr c_fn k) (c_ty v.ty) (c_expr c_fn v)
+  | Call ("del", [ m; k ]) ->
+      Printf.sprintf "({ prat_map prat_mp = %s; %s prat_k = %s; prat_rt_map_del(prat_mp, &prat_k); (prat_unit)0; })"
+        (c_expr c_fn m) (c_ty k.ty) (c_expr c_fn k)
   | ForEach (x, xs, body) ->
       Printf.sprintf
         "({ %s prat_s = %s; for (int64_t prat_k = 0; prat_k < prat_s.len; prat_k++) { %s %s = prat_s.ptr[prat_k]; %s; } (prat_unit)0; })"
@@ -230,7 +264,8 @@ let rec c_expr c_fn e =
       let init = List.mapi (fun i x -> Printf.sprintf "prat_p[%d] = %s; " i (c_expr c_fn x)) es in
       Printf.sprintf "({ %s *prat_p = GC_malloc(%d * sizeof(%s)); %s(%s){prat_p, %d}; })" et
         (List.length es) et (String.concat "" init) (c_ty e.ty) (List.length es)
-  | Make None -> "prat_rt_buf_new()"
+  | Make None -> (
+      match e.ty with TMap (kt, vt) -> c_map_new kt vt | _ -> "prat_rt_buf_new()")
   | Make (Some n) ->
       Printf.sprintf
         "({ int64_t prat_n = %s; if (prat_n < 0) prat_rt_bad_len(prat_n); (%s){GC_malloc((size_t)prat_n * sizeof(%s)), prat_n}; })"
@@ -256,7 +291,8 @@ let rec c_expr c_fn e =
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
   | Call ("print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
   | Call ("println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)
-  | Call ("len", [ a ]) when a.ty = TBuf -> Printf.sprintf "(%s)->len" (c_expr c_fn a)
+  | Call ("len", [ a ]) when a.ty = TBuf || (match a.ty with TMap _ -> true | _ -> false) ->
+      Printf.sprintf "(%s)->len" (c_expr c_fn a)
   | Call ("len", [ a ]) -> Printf.sprintf "(%s).len" (c_expr c_fn a)
   | Call ("append", [ b; s ]) ->
       Printf.sprintf "prat_rt_buf_append(%s, %s)" (c_expr c_fn b) (c_expr c_fn s)
@@ -373,6 +409,104 @@ static prat_str prat_rt_str_float(double v, int max_prec, bool single) {
 static prat_str prat_rt_str_f64(double v) { return prat_rt_str_float(v, 17, false); }
 static prat_str prat_rt_str_f32(float v) { return prat_rt_str_float(v, 9, true); }
 
+typedef struct {
+  uint8_t *keys;
+  uint8_t *vals;
+  uint8_t *state;
+  int64_t cap, len, used;
+  int32_t kind, ksize, vsize;
+} prat_map_data;
+typedef prat_map_data *prat_map;
+
+static uint64_t prat_rt_hash(prat_map m, const void *k) {
+  const uint8_t *p = k;
+  int64_t n = m->ksize;
+  if (m->kind == 1) {
+    prat_str s = *(const prat_str *)k;
+    p = s.ptr;
+    n = s.len;
+  }
+  uint64_t h = 1469598103934665603ULL;
+  for (int64_t i = 0; i < n; i++) h = (h ^ p[i]) * 1099511628211ULL;
+  return h;
+}
+
+static bool prat_rt_key_eq(prat_map m, const void *a, const void *b) {
+  if (m->kind == 1) return prat_rt_str_eq(*(const prat_str *)a, *(const prat_str *)b);
+  return memcmp(a, b, (size_t)m->ksize) == 0;
+}
+
+static prat_map prat_rt_map_new(int32_t kind, int32_t ksize, int32_t vsize) {
+  prat_map m = GC_malloc(sizeof(prat_map_data));
+  m->kind = kind;
+  m->ksize = ksize;
+  m->vsize = vsize;
+  return m;
+}
+
+static int64_t prat_rt_map_slot(prat_map m, const void *k) {
+  if (m->cap == 0) return -1;
+  uint64_t mask = (uint64_t)m->cap - 1;
+  for (uint64_t i = prat_rt_hash(m, k) & mask;; i = (i + 1) & mask) {
+    if (m->state[i] == 0) return -1;
+    if (m->state[i] == 1 && prat_rt_key_eq(m, m->keys + i * m->ksize, k)) return (int64_t)i;
+  }
+}
+
+static void *prat_rt_map_find(prat_map m, const void *k) {
+  int64_t i = prat_rt_map_slot(m, k);
+  return i < 0 ? NULL : m->vals + i * m->vsize;
+}
+
+static void prat_rt_map_insert(prat_map m, const void *k, const void *v) {
+  uint64_t mask = (uint64_t)m->cap - 1;
+  int64_t tomb = -1;
+  uint64_t i = prat_rt_hash(m, k) & mask;
+  for (;; i = (i + 1) & mask) {
+    if (m->state[i] == 0) break;
+    if (m->state[i] == 2) {
+      if (tomb < 0) tomb = (int64_t)i;
+    } else if (prat_rt_key_eq(m, m->keys + i * m->ksize, k)) {
+      memcpy(m->vals + i * m->vsize, v, (size_t)m->vsize);
+      return;
+    }
+  }
+  if (tomb >= 0) i = (uint64_t)tomb;
+  else m->used++;
+  m->state[i] = 1;
+  memcpy(m->keys + i * m->ksize, k, (size_t)m->ksize);
+  memcpy(m->vals + i * m->vsize, v, (size_t)m->vsize);
+  m->len++;
+}
+
+static void prat_rt_map_grow(prat_map m) {
+  prat_map_data old = *m;
+  m->cap = old.cap > 0 ? old.cap * 2 : 8;
+  m->keys = GC_malloc((size_t)(m->cap * m->ksize));
+  m->vals = GC_malloc((size_t)(m->cap * m->vsize));
+  m->state = GC_malloc_atomic((size_t)m->cap);
+  memset(m->state, 0, (size_t)m->cap);
+  m->len = 0;
+  m->used = 0;
+  for (int64_t i = 0; i < old.cap; i++)
+    if (old.state[i] == 1) prat_rt_map_insert(m, old.keys + i * m->ksize, old.vals + i * m->vsize);
+}
+
+static prat_unit prat_rt_map_put(prat_map m, const void *k, const void *v) {
+  if ((m->used + 1) * 2 > m->cap) prat_rt_map_grow(m);
+  prat_rt_map_insert(m, k, v);
+  return 0;
+}
+
+static prat_unit prat_rt_map_del(prat_map m, const void *k) {
+  int64_t i = prat_rt_map_slot(m, k);
+  if (i >= 0) {
+    m->state[i] = 2;
+    m->len--;
+  }
+  return 0;
+}
+
 static void prat_rt_oob(int64_t i, int64_t len) {
   fflush(stdout);
   fprintf(stderr, "index %lld out of range for length %lld\n", (long long)i, (long long)len);
@@ -393,6 +527,7 @@ let rec types_in acc t =
     match t with
     | TSlice e -> types_in (t :: acc) e
     | TNamed (_, args) -> List.fold_left types_in (t :: acc) args
+    | TMap (k, v) -> types_in (types_in (t :: acc) k) v
     | _ -> t :: acc
 
 let rec expr_types acc e = List.fold_left expr_types (types_in acc e.ty) (children e)
@@ -418,6 +553,7 @@ let rec close acc = function
         match t with
         | TNamed _ -> List.concat_map (fun (_, ft) -> types_in [] ft) (fields_of (def_of t))
         | TSlice e -> types_in [] e
+        | TMap (k, v) -> types_in (types_in [] k) v
         | _ -> []
       in
       close (t :: acc) (more @ rest)
