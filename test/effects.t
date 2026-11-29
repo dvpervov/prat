@@ -19,13 +19,6 @@ User-defined labels:
   error: in g: calling db_get requires effect db, which is not declared
   [1]
 
-Fail tags are compared as sets:
-
-  $ printf '(defn f () i64 ! {(fail {a b})} 1) (defn g () i64 ! {(fail {a})} (f)) (defn main () i64 0)' > a.prat
-  $ prat a.prat
-  error: in g: calling f requires effect (fail {b}), which is not declared
-  [1]
-
 An extern without declared effects may do anything, so only main may call it:
 
   $ printf '(extern abs ((x i32)) i32) (defn f () i32 (abs -5)) (defn main () i64 0)' > a.prat
@@ -41,13 +34,13 @@ An extern without declared effects may do anything, so only main may call it:
 Main may use any effect without declaring it, and unused declarations warn:
 
   $ cat > warn.prat <<'X'
-  > (defn f () i64 ! {io mut (fail {a})} 1)
+  > (defn f () i64 ! {io mut db} 1)
   > (defn main () i64 (do (println "hi") (f)))
   > X
   $ prat warn.prat
   warning: in f: declared effect io is not used
   warning: in f: declared effect mut is not used
-  warning: in f: declared effect (fail {a}) is not used
+  warning: in f: declared effect db is not used
   $ ./warn
   hi
   [1]

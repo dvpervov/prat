@@ -1,6 +1,6 @@
-  $ printf '(defn f ((x i64)) i64 ! {fail} x)' > a.prat
+  $ printf '(defn f ((x i64)) i64 ! {(io)} x)' > a.prat
   $ prat a.prat
-  error: fail needs a tag set: (fail {tag ...})
+  error: bad effect: (io)
   [1]
 
   $ printf '(defn f ((x u7)) i64 x)' > a.prat

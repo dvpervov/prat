@@ -12,7 +12,7 @@ Separate **decisions** from **implementation**.
 
 ```lisp
 (decide load-config
-  :type      (fn (str) config ! {io (fail {not-found denied})})
+  :type      (fn (str) (result config error) ! {io})
   :allocates once
   :intent    "parse JSON at startup; config is immutable afterwards"
   :body      ?)
@@ -117,13 +117,12 @@ Expression-based. Illustrative syntax:
 ### Effects
 
 - Labels only; handlers may come later if needed.
-- Built-in: `io`, `fail`, `mut`. User-definable labels allowed.
+- Built-in: `io`, `mut`. User-definable labels allowed.
 - `mut`: writes through pointers/slices/buffers, e.g. `(set (at xs i) v)`, `(append b s)`. Writes to `var` locals are free.
 - Writes into a value allocated by a `let` binding in the same function (`make`, slice literal) are not `mut`: nobody else can observe them. `var` bindings and aliases do not qualify.
-- `fail` carries a Zig-style set of tags, no payload: `(fail {not-found denied})`. Sets merge.
-- Rich errors (e.g. parser positions): return a `result` sum type as data.
+- Errors are values, not effects: a function that can fail returns a `result` (like Go's `(T, error)`); see Errors.
 - Written at decisions, inferred inside bodies. Until `decide` exists, every `defn` declares its effects.
-- A body may only call functions whose declared effects it declares too. `fail` tags are compared one by one.
+- A body may only call functions whose declared effects it declares too.
 - `defn` without `!` is pure. `extern` without `!` may have any effect, so only `main` can call it.
 - `main` may use any effect without declaring it.
 - Declared but unused effects produce a warning.
@@ -180,6 +179,23 @@ Implemented: single-file rule, `project.prat` with targets and defaults, package
 - Vendored: dependencies are copied into `vendor/` and committed. Builds never touch the network; fetching, updating and verifying are explicit commands, and the build can verify vendored code against the hashes.
 - Flat: one copy per dependency name, including transitive dependencies. Conflicts (two packages wanting different hashes of one dependency) are resolved by hand, with labels shown to help.
 - No code runs when dependencies are fetched.
+
+## Errors
+
+Designed, not implemented yet (except `result`, which is in the prelude). Syntax is illustrative.
+
+- Errors are values carried in `result`, like Go's `(T, error)`. There is no failure effect.
+- `?` propagates errors, like Go's `if err != nil { return err }` in one form:
+  - `(? f args...)` calls `f` and unwraps the `ok` value, or returns the error from the enclosing function;
+  - `(? x)` unwraps a variable, `(? (expr ...))` an arbitrary expression (a symbol head naming a function means a call; one naming a variable means that value).
+  - Allowed only in functions returning a `result` (or an `option`, for `option` values).
+- `error`: built-in common error type, so different errors can flow through one signature (like Go's `error` interface).
+  - An `error` value holds a message, an optional cause (the error it wraps), and optionally the original typed value.
+  - `(error "msg")` creates one; wrapping adds context and keeps the cause.
+  - `(error-as e parse-error)` returns `(option parse-error)`, searching the cause chain (Go's `errors.As`). Enums serve as sentinels.
+  - `?` converts an error to `error` when the enclosing function returns `error`; otherwise error types must match.
+  - A type converts to `error` only if declared: `(deferror parse-error render-parse-error)` names its message function.
+- Handle errors where they are still typed; convert to `error` when propagating upward for reporting.
 
 ## Implemented so far
 

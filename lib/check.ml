@@ -577,15 +577,11 @@ let signature = function
       Some (name, (List.map snd params, ret))
   | Struct _ | Enum _ -> None
 
-let atoms effects =
-  List.concat_map
-    (function Fail tags -> List.map (fun t -> Fail [ t ]) tags | e -> [ e ])
-    (Option.value effects ~default:[])
+let atoms effects = Option.value effects ~default:[]
 
 let show_effect = function
   | Io -> "io"
   | Mut -> "mut"
-  | Fail tags -> "(fail {" ^ String.concat " " tags ^ "})"
   | Label l -> l
 
 let callee_effects decls f =

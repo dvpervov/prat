@@ -2,7 +2,7 @@ type ty = TInt of { signed : bool; bits : int } | TFloat of int | TBool | TUnit 
 
 let i64 = TInt { signed = true; bits = 64 }
 
-type effect = Io | Mut | Fail of string list | Label of string
+type effect = Io | Mut | Label of string
 
 type expr =
   | Int of int64
@@ -77,15 +77,9 @@ let param_of_sexp : Sexp.t -> string * ty = function
   | List [ Sym x; t ] -> (x, ty_of_sexp t)
   | s -> error "bad parameter: %s" (show s)
 
-let tag_of_sexp : Sexp.t -> string = function
-  | Sym t -> t
-  | s -> error "bad fail tag: %s" (show s)
-
 let effect_of_sexp : Sexp.t -> effect = function
   | Sym "io" -> Io
   | Sym "mut" -> Mut
-  | Sym "fail" -> error "fail needs a tag set: (fail {tag ...})"
-  | List [ Sym "fail"; Braces tags ] -> Fail (List.map tag_of_sexp tags)
   | Sym l -> Label l
   | s -> error "bad effect: %s" (show s)
 
