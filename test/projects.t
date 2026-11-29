@@ -150,3 +150,49 @@ Multiple targets, building one by name, and project.prat errors:
   $ prat build
   error: a top-level directory cannot be named geo: it is reserved for an import
   [1]
+
+Aliases and selected names:
+
+  $ mkdir -p sel/lib/geo && cd sel
+  $ printf '(project)' > project.prat
+  $ cat > lib/geo/geo.prat <<'X'
+  > (defstruct point (x i64) (y i64))
+  > (defenum shape (circle (r i64)) (square (s i64)))
+  > (defn area ((s shape)) i64 (match s ((circle r) (* 3 (* r r))) ((square n) (* n n))))
+  > (defn norm ((p point)) i64 (+ (. p x) (. p y)))
+  > X
+  $ cat > main.prat <<'X'
+  > (import "lib/geo" :as g (point shape area))
+  > (defn main () i64
+  >   (let ((p point (point 1 2))
+  >         (q (g/point :x 3 :y 4)))
+  >     (+ (+ (g/norm p) (g/norm q))
+  >        (+ (area (shape.square 3)) (g/area (g/shape.circle 1))))))
+  > X
+  $ prat build && ./build/sel
+  [22]
+
+  $ printf '(import "lib/geo" (volume)) (defn main () i64 0)' > main.prat
+  $ prat build
+  error: main.prat: geo has no definition volume
+  [1]
+
+  $ printf '(import "lib/geo" (area)) (defn area () i64 0) (defn main () i64 0)' > main.prat
+  $ prat build
+  error: main.prat: area is imported from geo but also defined in this package
+  [1]
+
+  $ printf '(import "lib/geo" (area)) (defn main () i64 (let ((area 1)) area))' > main.prat
+  $ prat build
+  error: main.prat: area is already defined as an import
+  [1]
+
+  $ printf '(import "lib/geo" :as a) (import "lib/geo" :as b (norm)) (import "lib/geo" :as c (norm)) (defn main () i64 0)' > main.prat
+  $ prat build
+  error: main.prat: two imports bring in norm
+  [1]
+
+  $ printf '(import "lib/geo" :as) (defn main () i64 0)' > main.prat
+  $ prat build
+  error: main.prat: bad import: (import "lib/geo" :as)
+  [1]

@@ -128,7 +128,7 @@ Expression-based. Illustrative syntax:
 
 ## Modules, projects and dependencies
 
-Implemented: single-file rule, `project.prat` with targets and defaults, packages, root-relative qualified imports, cycle detection, `prat build [target]` into `build/<target>`. Not yet: aliases, selected imports, hiding, exports, abstract types, `vendor/`, `std`.
+Implemented: single-file rule, `project.prat` with targets and defaults, packages, root-relative qualified imports, cycle detection, `prat build [target]` into `build/<target>`, aliases and selected imports. Not yet: hiding, exports, abstract types, `vendor/`, `std`.
 
 ### Single files and projects
 
@@ -159,7 +159,7 @@ Implemented: single-file rule, `project.prat` with targets and defaults, package
   - anything else is a directory under the project root.
   A top-level directory named `std` or like a declared dependency is an error.
 - Other packages' names are qualified with the last path segment: `json/parse`. (`.` is taken by enum variants.)
-- Import forms: qualified by default, aliases `(import "utils/json" :as j)`, selected unqualified names `(import "utils/json" (parse render))`, hiding.
+- Import forms: qualified by default, aliases `(import "utils/json" :as j)`, selected unqualified names `(import "utils/json" (parse render))`; both can be combined. A selected name may not clash with the package's own definitions, another import or a local binder. Hiding is deferred.
 - Import cycles are forbidden.
 
 ### Exports

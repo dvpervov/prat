@@ -4,10 +4,24 @@ let error fmt = Printf.ksprintf (fun s -> raise (Error s)) fmt
 
 let read path = In_channel.with_open_bin path In_channel.input_all
 
+type import = { pkg : string; alias : string option; names : string list }
+
 let split_imports path (forms : Sexp.t list) =
   List.partition_map
     (function
-      | Sexp.List [ Sym "import"; Str p ] -> Left p
+      | Sexp.List (Sym "import" :: Str pkg :: rest) as s ->
+          let bad () = error "%s: bad import: %s" path (Sexp.to_string s) in
+          let rec opts i = function
+            | [] -> i
+            | Sexp.Sym ":as" :: Sym a :: rest when i.alias = None && not (Ast.is_keyword a) ->
+                opts { i with alias = Some a } rest
+            | List names :: rest when i.names = [] && names <> [] ->
+                opts
+                  { i with names = List.map (function Sexp.Sym n -> n | _ -> bad ()) names }
+                  rest
+            | _ -> bad ()
+          in
+          Left (opts { pkg; alias = None; names = [] } rest)
       | List (Sym "import" :: _) as s -> error "%s: bad import: %s" path (Sexp.to_string s)
       | form -> Right form)
     forms
@@ -26,16 +40,22 @@ let single path =
   let imports, forms = split_imports path (Sexp.parse_all (read path)) in
   List.iter
     (fun i ->
-      if String.starts_with ~prefix:"std/" i then error "no such package %s" i
-      else error "%s imports %s: a single file may only import std; use prat build" path i)
+      if String.starts_with ~prefix:"std/" i.pkg then error "no such package %s" i.pkg
+      else error "%s imports %s: a single file may only import std; use prat build" path i.pkg)
     imports;
   let base = Filename.remove_extension path in
   compile (prelude () @ Ast.of_sexp forms) ~c_path:(base ^ ".c") ~exe:base
 
-type file = { path : string; imports : string list; decls : Ast.decl list }
+type file = { path : string; imports : import list; decls : Ast.decl list }
 type package = { files : file list; names : string list }
 
-let qualifier p = Filename.basename p
+let qualifier i = match i.alias with Some a -> a | None -> Filename.basename i.pkg
+
+let check_distinct path what names =
+  List.iteri
+    (fun i n ->
+      if List.mem n (List.filteri (fun j _ -> j < i) names) then error "%s: two imports %s %s" path what n)
+    names
 
 let validate_import (project : Project.t) entry importer p =
   let segments = String.split_on_char '/' p in
@@ -64,13 +84,9 @@ let load_package root project entry rel =
     let path = if rel = "" then name else Filename.concat rel name in
     try
       let imports, forms = split_imports path (Sexp.parse_all (read (Filename.concat root path))) in
-      List.iter (validate_import project entry path) imports;
-      let quals = List.map qualifier imports in
-      List.iteri
-        (fun i q ->
-          if List.mem q (List.filteri (fun j _ -> j < i) quals) then
-            error "%s: two imports named %s" path q)
-        quals;
+      List.iter (fun i -> validate_import project entry path i.pkg) imports;
+      check_distinct path "named" (List.map qualifier imports);
+      check_distinct path "bring in" (List.concat_map (fun (i : import) -> i.names) imports);
       { path; imports; decls = Ast.of_sexp forms }
     with Sexp.Error msg | Ast.Error msg -> error "%s: %s" path msg
   in
@@ -87,7 +103,7 @@ let load_all root project entry =
     if not (Hashtbl.mem loaded rel) then (
       let pkg = load_package root project entry rel in
       Hashtbl.add loaded rel pkg;
-      List.iter (fun f -> List.iter (visit (rel :: stack)) f.imports) pkg.files;
+      List.iter (fun f -> List.iter (fun i -> visit (rel :: stack) i.pkg) f.imports) pkg.files;
       order := rel :: !order)
   in
   visit [] entry;
@@ -99,14 +115,26 @@ let resolve entry packages =
     (fun (rel, pkg) ->
       List.concat_map
         (fun f ->
-          let imports =
-            List.map
-              (fun p -> (qualifier p, (prefix p, (List.assoc p packages).names)))
-              f.imports
-          in
-          let ctx = { Resolve.prefix = prefix rel; own = pkg.names; imports; params = [] } in
-          try List.map (Resolve.decl ctx) f.decls
-          with Resolve.Error msg -> error "%s: %s" f.path msg)
+          try
+            let imports =
+              List.map (fun i -> (qualifier i, (prefix i.pkg, (List.assoc i.pkg packages).names))) f.imports
+            in
+            let selected =
+              List.concat_map
+                (fun (i : import) ->
+                  let names = (List.assoc i.pkg packages).names in
+                  List.map
+                    (fun n ->
+                      if not (List.mem n names) then error "%s has no definition %s" (qualifier i) n;
+                      if List.mem n pkg.names then
+                        error "%s is imported from %s but also defined in this package" n (qualifier i);
+                      (n, prefix i.pkg))
+                    i.names)
+                f.imports
+            in
+            let ctx = { Resolve.prefix = prefix rel; own = pkg.names; imports; selected; params = [] } in
+            List.map (Resolve.decl ctx) f.decls
+          with Resolve.Error msg | Error msg -> error "%s: %s" f.path msg)
         pkg.files)
     packages
 

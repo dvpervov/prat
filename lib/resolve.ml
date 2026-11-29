@@ -8,6 +8,7 @@ type ctx = {
   prefix : string;
   own : string list;
   imports : (string * (string * string list)) list;
+  selected : (string * string) list;
   params : string list;
 }
 
@@ -22,11 +23,15 @@ let name ctx x =
       | Some (prefix, names) ->
           if not (List.mem (base rest) names) then error "%s has no definition %s" q (base rest);
           prefix ^ rest)
-  | _ -> if List.mem x ctx.params then x else if List.mem (base x) ctx.own then ctx.prefix ^ x else x
+  | _ -> (
+      if List.mem x ctx.params then x
+      else if List.mem (base x) ctx.own then ctx.prefix ^ x
+      else match List.assoc_opt (base x) ctx.selected with Some prefix -> prefix ^ x | None -> x)
 
 let binder ctx x =
   if String.contains x '/' then error "name %s cannot contain '/'" x;
-  if ctx.prefix <> "" && List.mem x ctx.own then error "%s is already defined as a function" x
+  if ctx.prefix <> "" && List.mem x ctx.own then error "%s is already defined as a function" x;
+  if List.mem_assoc x ctx.selected then error "%s is already defined as an import" x
 
 let rec ty ctx = function
   | TNamed (n, args) -> TNamed (name ctx n, List.map (ty ctx) args)
