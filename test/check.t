@@ -308,19 +308,19 @@ Slices:
 
 Writing to slice elements:
 
-  $ printf '(defn f ((xs (slice i64))) unit ! {mut} (set (at xs 0) true))' > a.prat
+  $ printf '(defn f ((xs (slice i64))) unit (set (at xs 0) true))' > a.prat
   $ prat a.prat
-  error: a.prat:1:41: in f: slice element has type i64, but is set to bool
+  error: a.prat:1:33: in f: slice element has type i64, but is set to bool
   [1]
 
-  $ printf '(defn f ((x i64)) unit ! {mut} (set (at x 0) 1))' > a.prat
+  $ printf '(defn f ((x i64)) unit (set (at x 0) 1))' > a.prat
   $ prat a.prat
-  error: a.prat:1:32: in f: at cannot be applied to (i64 i64)
+  error: a.prat:1:24: in f: at cannot be applied to (i64 i64)
   [1]
 
-  $ printf '(defn f ((xs (slice u8))) unit ! {mut} (set (at xs 0) 300))' > a.prat
+  $ printf '(defn f ((xs (slice u8))) unit (set (at xs 0) 300))' > a.prat
   $ prat a.prat
-  error: a.prat:1:40: in f: 300 does not fit u8
+  error: a.prat:1:32: in f: 300 does not fit u8
   [1]
 
 for over slices:

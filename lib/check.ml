@@ -721,7 +721,6 @@ let atoms effects = Option.value effects ~default:[]
 
 let show_effect = function
   | Io -> "io"
-  | Mut -> "mut"
   | Label l -> l
 
 let callee_effects decls f =
@@ -733,56 +732,28 @@ let callee_effects decls f =
       | Some (Defn { effects; _ } | Extern { effects; _ }) -> Some (atoms effects)
       | Some (Struct _ | Enum _ | Deferror _) | None -> Some [])
 
-let rec fresh_names (e : Tast.expr) =
-  let here =
-    match e.desc with
-    | Let (bindings, _) ->
-        List.filter_map
-          (fun (x, (init : Tast.expr)) ->
-            match init.desc with Make _ | SliceLit _ | MapLit _ | VecLit _ -> Some x | _ -> None)
-          bindings
-    | _ -> []
-  in
-  here @ List.concat_map fresh_names (Tast.children e)
-
-let rec uses fresh (e : Tast.expr) =
-  let here =
-    match e.desc with
-    | Call (("std/str/append" | "std/str/append-rune"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
-    | Call (("std/map/put" | "std/map/del"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
-    | Call (("std/map/put" | "std/map/del"), _) -> [ `Write "writing to a map" ]
-    | Call (("std/str/append" | "std/str/append-rune"), _) -> [ `Write "appending to a buf" ]
-    | Call (("std/vec/push" | "std/vec/pop"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
-    | Call (("std/vec/push" | "std/vec/pop"), _) -> [ `Write "writing to a vec" ]
-    | Call (f, _) -> [ `Call f ]
-    | SetAt ({ desc = Var x; _ }, _, _) when List.mem x fresh -> []
-    | SetAt ({ ty = TVec _; _ }, _, _) -> [ `Write "writing to a vec element" ]
-    | SetAt _ -> [ `Write "writing to a slice element" ]
-    | _ -> []
-  in
-  here @ List.concat_map (uses fresh) (Tast.children e)
+let rec calls (e : Tast.expr) =
+  let here = match e.desc with Call (f, _) -> [ f ] | _ -> [] in
+  here @ List.concat_map calls (Tast.children e)
 
 let check_effects decls warn name effects body =
   let declared = atoms effects in
   let used =
     List.concat_map
-      (fun use ->
-        let what, es =
-          match use with
-          | `Write what -> (what, [ Mut ])
-          | `Call g -> (
-              match callee_effects decls g with
-              | Some es -> ("calling " ^ display g, es)
-              | None -> error "in %s: calls extern %s, which has no declared effects" name g)
+      (fun g ->
+        let es =
+          match callee_effects decls g with
+          | Some es -> es
+          | None -> error "in %s: calls extern %s, which has no declared effects" name g
         in
         List.iter
           (fun e ->
             if not (List.mem e declared) then
-              error "in %s: %s requires effect %s, which is not declared" name what
+              error "in %s: calling %s requires effect %s, which is not declared" name (display g)
                 (show_effect e))
           es;
         es)
-      (uses (fresh_names body) body)
+      (calls body)
   in
   List.iter
     (fun e ->

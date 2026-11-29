@@ -35,56 +35,29 @@ Main may use any effect without declaring it, and unused declarations warn:
 
   $ cat > warn.prat <<'X'
   > (import "std/io" (println))
-  > (defn f () i64 ! {io mut db} 1)
+  > (defn f () i64 ! {io db log} 1)
   > (defn main () i64 (do (println "hi") (f)))
   > X
   $ prat warn.prat
   warning: in f: declared effect io is not used
-  warning: in f: declared effect mut is not used
   warning: in f: declared effect db is not used
+  warning: in f: declared effect log is not used
   $ ./warn
   hi
   [1]
 
-Writing through a slice requires mut:
+Mutation is not an effect: writing through a parameter needs no declaration:
 
-  $ printf '(defn f ((xs (slice i64))) unit (set (at xs 0) 1)) (defn main () i64 0)' > a.prat
-  $ prat a.prat
-  error: in f: writing to a slice element requires effect mut, which is not declared
-  [1]
-
-Writes into a slice freshly allocated by a let in the same function are not mut:
-
-  $ cat > fresh.prat <<'X'
-  > (defn squares ((n i64)) (slice i64)
-  >   (let ((xs (make (slice i64) n))
-  >         (ys (slice i64 0 0)))
-  >     (do (for (i 0 n) (set (at xs i) (* i i)))
-  >         (set (at ys 1) 5)
-  >         xs)))
-  > (defn main () i64 (at (squares 5) 4))
+  $ cat > writes.prat <<'X'
+  > (import "std/str" (append))
+  > (defn fill ((xs (slice i64))) unit (for (i 0 (len xs)) (set (at xs i) (* i i))))
+  > (defn greet ((b buf)) unit (append b "hi"))
+  > (defn main () i64
+  >   (let ((xs (make (slice i64) 5))
+  >         (b (make buf)))
+  >     (fill xs)
+  >     (greet b)
+  >     (+ (at xs 4) (len b))))
   > X
-  $ prat fresh.prat
-  $ ./fresh
-  [16]
-
-A var may be reassigned, so it does not count as fresh:
-
-  $ printf '(defn f () unit (do (var xs (make (slice i64) 1)) (set (at xs 0) 1))) (defn main () i64 0)' > a.prat
-  $ prat a.prat
-  error: in f: writing to a slice element requires effect mut, which is not declared
-  [1]
-
-An alias of a fresh slice does not count as fresh either:
-
-  $ printf '(defn f () unit (let ((a (make (slice i64) 1)) (b a)) (set (at b 0) 1))) (defn main () i64 0)' > a.prat
-  $ prat a.prat
-  error: in f: writing to a slice element requires effect mut, which is not declared
-  [1]
-
-Appending to a buf is mut unless the buf is fresh:
-
-  $ printf '(import "std/str" (append)) (defn f ((b buf)) unit (append b "x")) (defn main () i64 0)' > a.prat
-  $ prat a.prat
-  error: in f: appending to a buf requires effect mut, which is not declared
-  [1]
+  $ prat writes.prat && ./writes
+  [18]

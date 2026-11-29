@@ -61,11 +61,6 @@ Errors:
   error: a.prat:1:34: in main: str/append cannot be applied to (str str)
   [1]
 
-  $ printf '(defn f ((m (map str i64))) unit (m.put "a" 1)) (defn main () i64 0)' > a.prat
-  $ prat a.prat
-  error: in f: writing to a map requires effect mut, which is not declared
-  [1]
-
 Methods across packages respect exports:
 
   $ mkdir -p proj/geo && cd proj

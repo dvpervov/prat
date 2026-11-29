@@ -1,13 +1,13 @@
 Errors:
 
-  $ printf '(defn f ((s str)) unit ! {mut} (set (at s 0) 65))' > a.prat
+  $ printf '(defn f ((s str)) unit (set (at s 0) 65))' > a.prat
   $ prat a.prat
-  error: a.prat:1:32: in f: cannot write to a str: strings are immutable
+  error: a.prat:1:24: in f: cannot write to a str: strings are immutable
   [1]
 
-  $ printf '(import "std/str" (append-rune)) (defn f ((b buf)) unit ! {mut} (append-rune b "x"))' > a.prat
+  $ printf '(import "std/str" (append-rune)) (defn f ((b buf)) unit (append-rune b "x"))' > a.prat
   $ prat a.prat
-  error: a.prat:1:65: in f: str/append-rune cannot be applied to (buf str)
+  error: a.prat:1:57: in f: str/append-rune cannot be applied to (buf str)
   [1]
 
   $ printf '(import "std/str" (sub)) (defn f ((s str)) str (sub s true 2))' > a.prat
@@ -15,9 +15,9 @@ Errors:
   error: a.prat:1:48: in f: str/sub cannot be applied to (str bool i64)
   [1]
 
-  $ printf '(import "std/str" (append-rune)) (defn f ((b buf)) unit ! {mut} (append-rune b 2147483648))' > a.prat
+  $ printf '(import "std/str" (append-rune)) (defn f ((b buf)) unit (append-rune b 2147483648))' > a.prat
   $ prat a.prat
-  error: a.prat:1:65: in f: 2147483648 does not fit i32
+  error: a.prat:1:57: in f: 2147483648 does not fit i32
   [1]
 
 Bytes, substrings and code points:

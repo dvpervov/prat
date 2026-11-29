@@ -2,7 +2,7 @@ type ty = TInt of { signed : bool; bits : int } | TFloat of int | TBool | TUnit 
 
 let i64 = TInt { signed = true; bits = 64 }
 
-type effect = Io | Mut | Label of string
+type effect = Io | Label of string
 
 type expr =
   | Int of int64
@@ -93,7 +93,6 @@ let param_of_sexp : Sexp.t -> string * ty = function
 
 let effect_of_sexp : Sexp.t -> effect = function
   | Sym "io" -> Io
-  | Sym "mut" -> Mut
   | Sym l -> Label l
   | s -> error_at s "bad effect: %s" (show s)
 

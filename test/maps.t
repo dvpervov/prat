@@ -10,9 +10,9 @@ Errors:
   error: a.prat:1:65: in f: map/get cannot be applied to ((map str i64) i64)
   [1]
 
-  $ printf '(import "std/map" (put)) (defn f ((m (map str i64))) unit ! {mut} (put m "a" true))' > a.prat
+  $ printf '(import "std/map" (put)) (defn f ((m (map str i64))) unit (put m "a" true))' > a.prat
   $ prat a.prat
-  error: a.prat:1:67: in f: map/put cannot be applied to ((map str i64) str bool)
+  error: a.prat:1:59: in f: map/put cannot be applied to ((map str i64) str bool)
   [1]
 
   $ printf '(defn f () i64 (len (make (map str i64) 3)))' > a.prat
@@ -33,11 +33,6 @@ Errors:
   $ printf '(defn f ((m (map str i64))) unit (for ((k k) m) (do)))' > a.prat
   $ prat a.prat
   error: a.prat:1:34: in f: k is already defined
-  [1]
-
-  $ printf '(import "std/map" (put)) (defn f ((m (map str i64))) unit (put m "a" 1)) (defn main () i64 0)' > a.prat
-  $ prat a.prat
-  error: in f: writing to a map requires effect mut, which is not declared
   [1]
 
 Running:

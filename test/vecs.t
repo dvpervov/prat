@@ -10,24 +10,14 @@ Errors:
   error: a.prat:1:21: in f: vec element has type bool, expected i64
   [1]
 
-  $ printf '(defn f ((v (vec u8))) unit ! {mut} (v.push 300))' > a.prat
+  $ printf '(defn f ((v (vec u8))) unit (v.push 300))' > a.prat
   $ prat a.prat
-  error: a.prat:1:37: in f: 300 does not fit u8
+  error: a.prat:1:29: in f: 300 does not fit u8
   [1]
 
-  $ printf '(defn f ((v (vec i64))) unit ! {mut} (v.push "x"))' > a.prat
+  $ printf '(defn f ((v (vec i64))) unit (v.push "x"))' > a.prat
   $ prat a.prat
-  error: a.prat:1:38: in f: vec/push cannot be applied to ((vec i64) str)
-  [1]
-
-  $ printf '(defn f ((v (vec i64))) unit (v.push 1)) (defn main () i64 0)' > a.prat
-  $ prat a.prat
-  error: in f: writing to a vec requires effect mut, which is not declared
-  [1]
-
-  $ printf '(defn f ((v (vec i64))) unit (set (at v 0) 1)) (defn main () i64 0)' > a.prat
-  $ prat a.prat
-  error: in f: writing to a vec element requires effect mut, which is not declared
+  error: a.prat:1:30: in f: vec/push cannot be applied to ((vec i64) str)
   [1]
 
 Running:

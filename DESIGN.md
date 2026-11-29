@@ -86,7 +86,7 @@ Expression-based. Illustrative syntax:
 
 - Structs are named, nominal value types: passing or assigning copies them.
 - Construction is positional or named with keywords (all fields required, any order, evaluated as written). Symbols starting with `:` are keywords and cannot be names.
-- Field writes need a path rooted at a `var`: `(set (. (. r max) x) 5)`. They are local writes, not `mut`.
+- Field writes need a path rooted at a `var`: `(set (. (. r max) x) 5)`.
 - `defstruct` defines a named struct; `(struct ...)` is reserved for anonymous struct types.
 - Enums (`defenum`) are tagged unions and value types. Variants have named fields and are constructed qualified (`enum.variant`), positionally or with keywords. Names cannot contain `.`.
 - Type arguments of a generic enum constructor come from the expected type (Zig-style result type), otherwise from the field values. `option.none` without an expected type needs an annotation: `(x (option i64) option.none)`.
@@ -119,7 +119,7 @@ Expression-based. Illustrative syntax:
   - `std/error`: `msg`, `cause`
 - Method sugar: `(x.f args...)`, where `x` is a variable of type `T`, calls `f` from `T`'s home package with `x` first: `(s.sub 0 3)`, `(b.append "x")`, `(m.get k)`, `(e.msg)`, `(p.norm)`. Home packages: `str`/`buf` → `std/str`, maps → `std/map`, vecs → `std/vec`, `error` → `std/error`, structs and enums → their own package. The function's first parameter must have type `T`; exports apply; no import is needed. The receiver must be a variable. One package can have only one function per name, so two types in one package cannot share a method name.
 - Strings, Go-style: `(at s i)` is a byte (`u8`), `(str/sub s lo hi)` a substring by byte offsets (shares bytes, bounds-checked). `(for (c s) ...)` iterates code points (`i32`), decoding UTF-8; invalid bytes yield U+FFFD. `(str/append-rune b c)` appends a code point as UTF-8.
-- `(map/get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for ((k v) m) ...)` iterates a map. Changing a map while iterating over it is unspecified.
+- `(map/get m k)` returns `(option V)`. `put`/`del` write. `(for ((k v) m) ...)` iterates a map. Changing a map while iterating over it is unspecified.
 - `(return)` is allowed only in functions returning `unit`.
 - Operators are calls to built-ins, all binary except `not`: `+ - * / %`, `< <= > >=`, `= !=`, `and or not`.
 - `=` on strings compares bytes.
@@ -128,9 +128,8 @@ Expression-based. Illustrative syntax:
 ### Effects
 
 - Labels only; handlers may come later if needed.
-- Built-in: `io`, `mut`. User-definable labels allowed.
-- `mut`: writes through pointers/slices/buffers, e.g. `(set (at xs i) v)`, `(append b s)`. Writes to `var` locals are free.
-- Writes into a value allocated by a `let` binding in the same function (`make`, slice literal) are not `mut`: nobody else can observe them. `var` bindings and aliases do not qualify.
+- Built-in: `io`. User-definable labels allowed.
+- Mutation is not an effect (like Go): a check that can always be worked around was not worth its complexity.
 - Errors are values, not effects: a function that can fail returns a `result` (like Go's `(T, error)`); see Errors.
 - Written at decisions, inferred inside bodies. Until `decide` exists, every `defn` declares its effects.
 - A body may only call functions whose declared effects it declares too.

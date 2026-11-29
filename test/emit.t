@@ -240,7 +240,7 @@ Out-of-range indexing aborts:
 Writing to slice elements (slices share their elements):
 
   $ cat > setat.prat <<'X'
-  > (defn fill ((xs (slice i64)) (v i64)) unit ! {mut}
+  > (defn fill ((xs (slice i64)) (v i64)) unit
   >   (for (i 0 (len xs)) (set (at xs i) (+ v i))))
   > (defn main () i64
   >   (let ((a (make (slice i64) 4))
