@@ -12,6 +12,7 @@ and desc =
   | As of expr
   | VarDecl of string * expr
   | Set of string * expr
+  | SetAt of expr * expr * expr
   | While of expr * expr
   | Break
   | Continue
@@ -34,3 +35,13 @@ type decl =
       ret : Ast.ty;
       effects : Ast.effect list option;
     }
+
+let children e =
+  match e.desc with
+  | Int _ | Bool _ | Str _ | Var _ | Break | Continue -> []
+  | As x | VarDecl (_, x) | Set (_, x) | Return x | Make x -> [ x ]
+  | If (a, b, c) | SetAt (a, b, c) -> [ a; b; c ]
+  | While (c, body) -> [ c; body ]
+  | For (_, lo, hi, body) -> [ lo; hi; body ]
+  | Let (bindings, body) -> List.map snd bindings @ [ body ]
+  | Do es | SliceLit es | Call (_, es) -> es

@@ -51,3 +51,10 @@ Main may use any effect without declaring it, and unused declarations warn:
   $ ./warn
   hi
   [1]
+
+Writing through a slice requires mut:
+
+  $ printf '(defn f ((xs (slice i64))) unit (set (at xs 0) 1)) (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: in f: writing to a slice element requires effect mut, which is not declared
+  [1]

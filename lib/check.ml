@@ -120,6 +120,14 @@ let rec infer sigs env (e : expr) : Tast.expr =
       | Some (t, _) -> mk (Tast.Var x) t
       | None -> error "unknown variable %s" x)
   | VarDecl _ -> error "var must appear directly inside do"
+  | SetAt (xs, i, v) ->
+      let xs = infer sigs env xs in
+      let i = check sigs env i i64 in
+      let t = builtin_ty "at" [ xs.ty; i.ty ] in
+      let v = check sigs env v t in
+      if not (conforms v.ty t) then
+        error "slice element has type %s, but is set to %s" (show_ty t) (show_ty v.ty);
+      mk (Tast.SetAt (xs, i, v)) TUnit
   | Set (x, e) -> (
       match List.assoc_opt x env with
       | None -> error "unknown variable %s" x
@@ -263,37 +271,36 @@ let callee_effects decls f =
       | Some (Defn { effects; _ } | Extern { effects; _ }) -> Some (atoms effects)
       | None -> Some [])
 
-let rec calls (e : Tast.expr) =
-  match e.desc with
-  | Int _ | Bool _ | Str _ | Var _ -> []
-  | Call (f, args) -> f :: List.concat_map calls args
-  | If (c, a, b) -> calls c @ calls a @ calls b
-  | Let (bindings, body) -> List.concat_map (fun (_, e) -> calls e) bindings @ calls body
-  | Do es -> List.concat_map calls es
-  | As e | VarDecl (_, e) | Set (_, e) -> calls e
-  | While (c, body) -> calls c @ calls body
-  | For (_, lo, hi, body) -> calls lo @ calls hi @ calls body
-  | SliceLit es -> List.concat_map calls es
-  | Make n -> calls n
-  | Break | Continue -> []
-  | Return e -> calls e
+let rec uses (e : Tast.expr) =
+  let here =
+    match e.desc with
+    | Call (f, _) -> [ `Call f ]
+    | SetAt _ -> [ `Write ]
+    | _ -> []
+  in
+  here @ List.concat_map uses (Tast.children e)
 
 let check_effects decls warn name effects body =
   let declared = atoms effects in
   let used =
     List.concat_map
-      (fun g ->
-        match callee_effects decls g with
-        | None -> error "in %s: calls extern %s, which has no declared effects" name g
-        | Some es ->
-            List.iter
-              (fun e ->
-                if not (List.mem e declared) then
-                  error "in %s: calling %s requires effect %s, which is not declared" name g
-                    (show_effect e))
-              es;
-            es)
-      (calls body)
+      (fun use ->
+        let what, es =
+          match use with
+          | `Write -> ("writing to a slice element", [ Mut ])
+          | `Call g -> (
+              match callee_effects decls g with
+              | Some es -> ("calling " ^ g, es)
+              | None -> error "in %s: calls extern %s, which has no declared effects" name g)
+        in
+        List.iter
+          (fun e ->
+            if not (List.mem e declared) then
+              error "in %s: %s requires effect %s, which is not declared" name what
+                (show_effect e))
+          es;
+        es)
+      (uses body)
   in
   List.iter
     (fun e ->

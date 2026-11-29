@@ -98,6 +98,10 @@ let rec c_expr c_fn e =
       Printf.sprintf "({ %s; })" (String.concat "; " es)
   | VarDecl (x, init) -> Printf.sprintf "%s %s = %s" (c_ty init.ty) (c_var x) (c_expr c_fn init)
   | Set (x, v) -> Printf.sprintf "(%s = %s, (prat_unit)0)" (c_var x) (c_expr c_fn v)
+  | SetAt (xs, i, v) ->
+      Printf.sprintf
+        "({ %s prat_s = %s; int64_t prat_i = (int64_t)%s; if ((uint64_t)prat_i >= (uint64_t)prat_s.len) prat_rt_oob(prat_i, prat_s.len); prat_s.ptr[prat_i] = %s; (prat_unit)0; })"
+        (c_ty xs.ty) (c_expr c_fn xs) (c_expr c_fn i) (c_expr c_fn v)
   | SliceLit [] -> Printf.sprintf "((%s){NULL, 0})" (c_ty e.ty)
   | SliceLit es ->
       let et = c_ty (elem_ty e.ty) in
@@ -168,16 +172,6 @@ static void prat_rt_bad_len(int64_t n) {
 }
 
 |}
-
-let children e =
-  match e.desc with
-  | Int _ | Bool _ | Str _ | Var _ | Break | Continue -> []
-  | As x | VarDecl (_, x) | Set (_, x) | Return x | Make x -> [ x ]
-  | If (c, a, b) -> [ c; a; b ]
-  | While (c, body) -> [ c; body ]
-  | For (_, lo, hi, body) -> [ lo; hi; body ]
-  | Let (bindings, body) -> List.map snd bindings @ [ body ]
-  | Do es | SliceLit es | Call (_, es) -> es
 
 let rec slice_types acc = function
   | TSlice t as s -> if List.mem s acc then acc else s :: slice_types acc t

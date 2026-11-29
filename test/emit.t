@@ -234,3 +234,26 @@ Out-of-range indexing aborts:
   before
   index 5 out of range for length 2
   [2]
+
+Writing to slice elements (slices share their elements):
+
+  $ cat > setat.prat <<'X'
+  > (defn fill ((xs (slice i64)) (v i64)) unit ! {mut}
+  >   (for (i 0 (len xs)) (set (at xs i) (+ v i))))
+  > (defn main () i64
+  >   (let ((a (make (slice i64) 4))
+  >         (b a))
+  >     (do (fill a 10)
+  >         (set (at a 0) 100)
+  >         (set (at b 1) 7)
+  >         (+ (at a 0) (+ (at a 1) (at b 3))))))
+  > X
+  $ prat setat.prat
+  $ ./setat
+  [120]
+
+  $ printf '(defn main () i64 (do (set (at (slice i64 1) 1) 5) 0))' > setoob.prat
+  $ prat setoob.prat
+  $ ./setoob
+  index 1 out of range for length 1
+  [2]

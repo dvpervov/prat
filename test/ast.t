@@ -82,3 +82,8 @@
   $ prat a.prat
   error: bad make: (make (slice i64))
   [1]
+
+  $ printf '(defn f () unit (set (at xs) 1))' > a.prat
+  $ prat a.prat
+  error: bad set: (set (at xs) 1)
+  [1]

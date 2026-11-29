@@ -16,6 +16,7 @@ type expr =
   | As of ty * expr
   | VarDecl of string * ty option * expr
   | Set of string * expr
+  | SetAt of expr * expr * expr
   | While of expr * expr
   | Break
   | Continue
@@ -86,6 +87,8 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List [ Sym "var"; Sym x; t; e ] -> VarDecl (x, Some (ty_of_sexp t), expr_of_sexp e)
   | List (Sym "var" :: _) as s -> error "bad var: %s" (show s)
   | List [ Sym "set"; Sym x; e ] -> Set (x, expr_of_sexp e)
+  | List [ Sym "set"; List [ Sym "at"; xs; i ]; e ] ->
+      SetAt (expr_of_sexp xs, expr_of_sexp i, expr_of_sexp e)
   | List (Sym "set" :: _) as s -> error "bad set: %s" (show s)
   | List [ Sym "while"; c; body ] -> While (expr_of_sexp c, expr_of_sexp body)
   | List (Sym "while" :: _) as s -> error "bad while: %s" (show s)
