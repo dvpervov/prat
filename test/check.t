@@ -288,7 +288,7 @@ Slices:
 
   $ printf '(defn f () i64 (make i64 3))' > a.prat
   $ prat a.prat
-  error: in f: make needs a slice type, got i64
+  error: in f: cannot make i64
   [1]
 
   $ printf '(defn f ((xs i64)) i64 (at xs 0))' > a.prat
@@ -350,4 +350,26 @@ str and concat:
   $ printf '(defn f () str (concat "a" 1))' > a.prat
   $ prat a.prat
   error: in f: concat cannot be applied to (str i64)
+  [1]
+
+buf:
+
+  $ printf '(defn f () unit (do (make (slice i64))))' > a.prat
+  $ prat a.prat
+  error: in f: make (slice i64) needs a length
+  [1]
+
+  $ printf '(defn f () unit (do (make buf 3)))' > a.prat
+  $ prat a.prat
+  error: in f: make buf takes no length
+  [1]
+
+  $ printf '(defn f ((s str)) unit (append s "x"))' > a.prat
+  $ prat a.prat
+  error: in f: append cannot be applied to (str str)
+  [1]
+
+  $ printf '(defn f ((a buf) (b buf)) bool (= a b))' > a.prat
+  $ prat a.prat
+  error: in f: = cannot be applied to (buf buf)
   [1]

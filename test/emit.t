@@ -297,3 +297,27 @@ str and concat:
   
   only
   [5]
+
+buf:
+
+  $ cat > buf.prat <<'X'
+  > (defn render ((xs (slice i64))) str
+  >   (let ((b (make buf)))
+  >     (do (for (x xs) (do (append b (str x)) (append b " ")))
+  >         (str b))))
+  > (defn grow () i64
+  >   (let ((b (make buf)))
+  >     (do (for (i 0 1000) (append b "ab"))
+  >         (len (str b)))))
+  > (defn main () i64
+  >   (let ((b (make buf)) (c b))
+  >     (do (println (render (slice i64 1 22 333)))
+  >         (append c "shared")
+  >         (println (str b))
+  >         (if (= (grow) 2000) (len b) 0))))
+  > X
+  $ prat buf.prat
+  $ ./buf
+  1 22 333 
+  shared
+  [6]

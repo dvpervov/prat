@@ -78,9 +78,9 @@
   error: bad slice: (slice)
   [1]
 
-  $ printf '(defn f () unit (do (make (slice i64))))' > a.prat
+  $ printf '(defn f () unit (do (make)))' > a.prat
   $ prat a.prat
-  error: bad make: (make (slice i64))
+  error: bad make: (make)
   [1]
 
   $ printf '(defn f () unit (set (at xs) 1))' > a.prat

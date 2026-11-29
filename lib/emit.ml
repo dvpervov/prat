@@ -28,6 +28,7 @@ let rec mangle = function
   | TUnit | TNever -> "unit"
   | TStr -> "str"
   | TSlice t -> "slice_" ^ mangle t
+  | TBuf -> "buf"
 
 let c_ty = function
   | TInt { signed; bits } -> (if signed then "int" else "uint") ^ string_of_int bits ^ "_t"
@@ -35,6 +36,7 @@ let c_ty = function
   | TUnit | TNever -> "prat_unit"
   | TStr -> "prat_str"
   | TSlice _ as t -> "prat_" ^ mangle t
+  | TBuf -> "prat_buf"
 
 let elem_ty = function TSlice t -> t | _ -> assert false
 
@@ -112,7 +114,8 @@ let rec c_expr c_fn e =
       let init = List.mapi (fun i x -> Printf.sprintf "prat_p[%d] = %s; " i (c_expr c_fn x)) es in
       Printf.sprintf "({ %s *prat_p = GC_malloc(%d * sizeof(%s)); %s(%s){prat_p, %d}; })" et
         (List.length es) et (String.concat "" init) (c_ty e.ty) (List.length es)
-  | Make n ->
+  | Make None -> "prat_rt_buf_new()"
+  | Make (Some n) ->
       Printf.sprintf
         "({ int64_t prat_n = %s; if (prat_n < 0) prat_rt_bad_len(prat_n); (%s){GC_malloc((size_t)prat_n * sizeof(%s)), prat_n}; })"
         (c_expr c_fn n) (c_ty e.ty) (c_ty (elem_ty e.ty))
@@ -125,6 +128,7 @@ let rec c_expr c_fn e =
       | TInt { signed = true; _ } -> Printf.sprintf "prat_rt_str_i64(%s)" (c_expr c_fn a)
       | TInt { signed = false; _ } -> Printf.sprintf "prat_rt_str_u64(%s)" (c_expr c_fn a)
       | TBool -> Printf.sprintf "(%s ? %s : %s)" (c_expr c_fn a) (c_str "true") (c_str "false")
+      | TBuf -> Printf.sprintf "prat_rt_buf_str(%s)" (c_expr c_fn a)
       | _ -> c_expr c_fn a)
   | Call ("concat", parts) ->
       let n = List.length parts in
@@ -134,7 +138,10 @@ let rec c_expr c_fn e =
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
   | Call ("print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
   | Call ("println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)
+  | Call ("len", [ a ]) when a.ty = TBuf -> Printf.sprintf "(%s)->len" (c_expr c_fn a)
   | Call ("len", [ a ]) -> Printf.sprintf "(%s).len" (c_expr c_fn a)
+  | Call ("append", [ b; s ]) ->
+      Printf.sprintf "prat_rt_buf_append(%s, %s)" (c_expr c_fn b) (c_expr c_fn s)
   | Call ("=", [ a; b ]) when a.ty = TStr ->
       Printf.sprintf "prat_rt_str_eq(%s, %s)" (c_expr c_fn a) (c_expr c_fn b)
   | Call ("!=", [ a; b ]) when a.ty = TStr ->
@@ -174,20 +181,20 @@ static bool prat_rt_str_eq(prat_str a, prat_str b) {
   return a.len == b.len && memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
 }
 
-static prat_str prat_rt_str_bytes(const char *s, int n) {
+static prat_str prat_rt_str_bytes(const uint8_t *s, int64_t n) {
   uint8_t *p = GC_malloc_atomic(n > 0 ? (size_t)n : 1);
-  memcpy(p, s, (size_t)n);
+  if (n > 0) memcpy(p, s, (size_t)n);
   return (prat_str){p, n};
 }
 
 static prat_str prat_rt_str_i64(int64_t v) {
   char tmp[24];
-  return prat_rt_str_bytes(tmp, snprintf(tmp, sizeof tmp, "%lld", (long long)v));
+  return prat_rt_str_bytes((const uint8_t *)tmp, snprintf(tmp, sizeof tmp, "%lld", (long long)v));
 }
 
 static prat_str prat_rt_str_u64(uint64_t v) {
   char tmp[24];
-  return prat_rt_str_bytes(tmp, snprintf(tmp, sizeof tmp, "%llu", (unsigned long long)v));
+  return prat_rt_str_bytes((const uint8_t *)tmp, snprintf(tmp, sizeof tmp, "%llu", (unsigned long long)v));
 }
 
 static prat_str prat_rt_concat(int n, const prat_str *parts) {
@@ -200,6 +207,31 @@ static prat_str prat_rt_concat(int n, const prat_str *parts) {
     off += parts[i].len;
   }
   return (prat_str){p, len};
+}
+
+typedef struct { uint8_t *ptr; int64_t len; int64_t cap; } prat_buf_data;
+typedef prat_buf_data *prat_buf;
+
+static prat_buf prat_rt_buf_new(void) {
+  return GC_malloc(sizeof(prat_buf_data));
+}
+
+static prat_unit prat_rt_buf_append(prat_buf b, prat_str s) {
+  if (b->len + s.len > b->cap) {
+    int64_t cap = b->cap > 0 ? b->cap * 2 : 16;
+    while (cap < b->len + s.len) cap *= 2;
+    uint8_t *p = GC_malloc_atomic((size_t)cap);
+    if (b->len > 0) memcpy(p, b->ptr, (size_t)b->len);
+    b->ptr = p;
+    b->cap = cap;
+  }
+  if (s.len > 0) memcpy(b->ptr + b->len, s.ptr, (size_t)s.len);
+  b->len += s.len;
+  return 0;
+}
+
+static prat_str prat_rt_buf_str(prat_buf b) {
+  return prat_rt_str_bytes(b->ptr, b->len);
 }
 
 static void prat_rt_oob(int64_t i, int64_t len) {

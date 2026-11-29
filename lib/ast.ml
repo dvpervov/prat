@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty
+type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -24,7 +24,7 @@ type expr =
   | For of string * expr * expr * expr
   | ForEach of string * expr * expr
   | SliceLit of ty * expr list
-  | Make of ty * expr
+  | Make of ty * expr option
 
 type decl =
   | Defn of {
@@ -52,6 +52,7 @@ let rec ty_of_sexp : Sexp.t -> ty = function
   | Sym "bool" -> TBool
   | Sym "unit" -> TUnit
   | Sym "str" -> TStr
+  | Sym "buf" -> TBuf
   | List [ Sym "slice"; t ] -> TSlice (ty_of_sexp t)
   | s -> error "unknown type: %s" (show s)
 
@@ -99,7 +100,8 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "for" :: _) as s -> error "bad for: %s" (show s)
   | List (Sym "slice" :: t :: es) -> SliceLit (ty_of_sexp t, List.map expr_of_sexp es)
   | List (Sym "slice" :: _) as s -> error "bad slice: %s" (show s)
-  | List [ Sym "make"; t; n ] -> Make (ty_of_sexp t, expr_of_sexp n)
+  | List [ Sym "make"; t ] -> Make (ty_of_sexp t, None)
+  | List [ Sym "make"; t; n ] -> Make (ty_of_sexp t, Some (expr_of_sexp n))
   | List (Sym "make" :: _) as s -> error "bad make: %s" (show s)
   | List [ Sym "break" ] -> Break
   | List (Sym "break" :: _) as s -> error "bad break: %s" (show s)

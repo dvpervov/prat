@@ -11,13 +11,14 @@ let rec show_ty = function
   | TStr -> "str"
   | TNever -> "never"
   | TSlice t -> "(slice " ^ show_ty t ^ ")"
+  | TBuf -> "buf"
 let show_tys ts = "(" ^ String.concat " " (List.map show_ty ts) ^ ")"
 
 let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append" ]
 
 let is_int = function TInt _ -> true | _ -> false
 
@@ -31,9 +32,10 @@ let builtin f ts =
   | [ TBool; TBool ] when List.mem f logic -> Some TBool
   | [ TBool ] when f = "not" -> Some TBool
   | [ TStr ] when f = "print" || f = "println" -> Some TUnit
-  | [ (TStr | TSlice _) ] when f = "len" -> Some i64
+  | [ (TStr | TSlice _ | TBuf) ] when f = "len" -> Some i64
+  | [ TBuf; TStr ] when f = "append" -> Some TUnit
   | [ TSlice t; TInt _ ] when f = "at" -> Some t
-  | [ (TInt _ | TBool | TStr) ] when f = "str" -> Some TStr
+  | [ (TInt _ | TBool | TStr | TBuf) ] when f = "str" -> Some TStr
   | ts when f = "concat" && List.for_all (( = ) TStr) ts -> Some TStr
   | _ -> None
 
@@ -101,11 +103,14 @@ let rec infer sigs env (e : expr) : Tast.expr =
           es
       in
       mk (Tast.SliceLit es) (TSlice t)
-  | Make (t, n) ->
-      (match t with TSlice _ -> () | _ -> error "make needs a slice type, got %s" (show_ty t));
+  | Make ((TSlice _ as t), Some n) ->
       let n = check sigs env n i64 in
       if not (conforms n.ty i64) then error "make length has type %s, expected i64" (show_ty n.ty);
-      mk (Tast.Make n) t
+      mk (Tast.Make (Some n)) t
+  | Make ((TSlice _ as t), None) -> error "make %s needs a length" (show_ty t)
+  | Make (TBuf, None) -> mk (Tast.Make None) TBuf
+  | Make (TBuf, Some _) -> error "make buf takes no length"
+  | Make (t, _) -> error "cannot make %s" (show_ty t)
   | Call ("at", [ xs; i ]) ->
       let xs = infer sigs env xs in
       let i = check sigs env i i64 in
@@ -299,9 +304,11 @@ let rec fresh_names (e : Tast.expr) =
 let rec uses fresh (e : Tast.expr) =
   let here =
     match e.desc with
+    | Call ("append", { desc = Var x; _ } :: _) when List.mem x fresh -> []
+    | Call ("append", _) -> [ `Write "appending to a buf" ]
     | Call (f, _) -> [ `Call f ]
     | SetAt ({ desc = Var x; _ }, _, _) when List.mem x fresh -> []
-    | SetAt _ -> [ `Write ]
+    | SetAt _ -> [ `Write "writing to a slice element" ]
     | _ -> []
   in
   here @ List.concat_map (uses fresh) (Tast.children e)
@@ -313,7 +320,7 @@ let check_effects decls warn name effects body =
       (fun use ->
         let what, es =
           match use with
-          | `Write -> ("writing to a slice element", [ Mut ])
+          | `Write what -> (what, [ Mut ])
           | `Call g -> (
               match callee_effects decls g with
               | Some es -> ("calling " ^ g, es)

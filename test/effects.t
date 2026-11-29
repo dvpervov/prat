@@ -87,3 +87,10 @@ An alias of a fresh slice does not count as fresh either:
   $ prat a.prat
   error: in f: writing to a slice element requires effect mut, which is not declared
   [1]
+
+Appending to a buf is mut unless the buf is fresh:
+
+  $ printf '(defn f ((b buf)) unit (append b "x")) (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: in f: appending to a buf requires effect mut, which is not declared
+  [1]
