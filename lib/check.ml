@@ -77,6 +77,17 @@ let rec infer sigs env (e : expr) : Tast.expr =
           (fun () -> infer sigs ((i, (lo.ty, false)) :: env) body)
       in
       mk (Tast.For (i, lo, hi, body)) TUnit
+  | ForEach (x, xs, body) ->
+      local_name sigs env x;
+      let xs = infer sigs env xs in
+      let t = match xs.ty with TSlice t -> t | t -> error "cannot iterate over %s" (show_ty t) in
+      incr loop_depth;
+      let body =
+        Fun.protect
+          ~finally:(fun () -> decr loop_depth)
+          (fun () -> infer sigs ((x, (t, false)) :: env) body)
+      in
+      mk (Tast.ForEach (x, xs, body)) TUnit
   | SliceLit (t, es) ->
       let es =
         List.map

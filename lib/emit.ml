@@ -86,6 +86,10 @@ let rec c_expr c_fn e =
       let t = c_ty lo.ty and v = c_var i in
       Printf.sprintf "({ %s prat_hi = %s; for (%s %s = %s; %s < prat_hi; %s++) { %s; } (prat_unit)0; })"
         t (c_expr c_fn hi) t v (c_expr c_fn lo) v v (c_expr c_fn body)
+  | ForEach (x, xs, body) ->
+      Printf.sprintf
+        "({ %s prat_s = %s; for (int64_t prat_k = 0; prat_k < prat_s.len; prat_k++) { %s %s = prat_s.ptr[prat_k]; %s; } (prat_unit)0; })"
+        (c_ty xs.ty) (c_expr c_fn xs) (c_ty (elem_ty xs.ty)) (c_var x) (c_expr c_fn body)
   | Break -> "({ break; (prat_unit)0; })"
   | Continue -> "({ continue; (prat_unit)0; })"
   | Return x -> Printf.sprintf "({ return %s; (prat_unit)0; })" (c_expr c_fn x)

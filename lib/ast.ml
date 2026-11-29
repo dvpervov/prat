@@ -22,6 +22,7 @@ type expr =
   | Continue
   | Return of expr option
   | For of string * expr * expr * expr
+  | ForEach of string * expr * expr
   | SliceLit of ty * expr list
   | Make of ty * expr
 
@@ -94,6 +95,7 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "while" :: _) as s -> error "bad while: %s" (show s)
   | List [ Sym "for"; List [ Sym i; lo; hi ]; body ] ->
       For (i, expr_of_sexp lo, expr_of_sexp hi, expr_of_sexp body)
+  | List [ Sym "for"; List [ Sym x; xs ]; body ] -> ForEach (x, expr_of_sexp xs, expr_of_sexp body)
   | List (Sym "for" :: _) as s -> error "bad for: %s" (show s)
   | List (Sym "slice" :: t :: es) -> SliceLit (ty_of_sexp t, List.map expr_of_sexp es)
   | List (Sym "slice" :: _) as s -> error "bad slice: %s" (show s)

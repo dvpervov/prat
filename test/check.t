@@ -322,3 +322,20 @@ Writing to slice elements:
   $ prat a.prat
   error: in f: 300 does not fit u8
   [1]
+
+for over slices:
+
+  $ printf '(defn f () unit (for (x 5) (do)))' > a.prat
+  $ prat a.prat
+  error: in f: cannot iterate over i64
+  [1]
+
+  $ printf '(defn f ((xs (slice i64))) unit (for (x xs) (set x 1)))' > a.prat
+  $ prat a.prat
+  error: in f: cannot set x: it is not a var
+  [1]
+
+  $ printf '(defn f ((xs (slice i64))) i64 (do (for (x xs) (do)) x))' > a.prat
+  $ prat a.prat
+  error: in f: unknown variable x
+  [1]

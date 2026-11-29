@@ -257,3 +257,22 @@ Writing to slice elements (slices share their elements):
   $ ./setoob
   index 1 out of range for length 1
   [2]
+
+for over slices:
+
+  $ cat > foreach.prat <<'X'
+  > (defn main () i64
+  >   (do (var sum 0)
+  >       (for (x (slice i64 1 2 3 4 5 6))
+  >         (do (if (= x 2) (continue) (do))
+  >             (if (= x 5) (break) (do))
+  >             (set sum (+ sum x))))
+  >       (var chars 0)
+  >       (for (row (slice (slice str) (slice str "ab" "c") (slice str) (slice str "def")))
+  >         (for (s row) (set chars (+ chars (len s)))))
+  >       (for (x (slice i64)) (set sum 1000))
+  >       (+ sum chars)))
+  > X
+  $ prat foreach.prat
+  $ ./foreach
+  [14]

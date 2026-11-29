@@ -18,6 +18,7 @@ and desc =
   | Continue
   | Return of expr
   | For of string * expr * expr * expr
+  | ForEach of string * expr * expr
   | SliceLit of expr list
   | Make of expr
 
@@ -43,5 +44,6 @@ let children e =
   | If (a, b, c) | SetAt (a, b, c) -> [ a; b; c ]
   | While (c, body) -> [ c; body ]
   | For (_, lo, hi, body) -> [ lo; hi; body ]
+  | ForEach (_, xs, body) -> [ xs; body ]
   | Let (bindings, body) -> List.map snd bindings @ [ body ]
   | Do es | SliceLit es | Call (_, es) -> es

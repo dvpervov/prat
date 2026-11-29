@@ -68,9 +68,9 @@
   error: bad return: (return 1 2)
   [1]
 
-  $ printf '(defn f () unit (for (i 0) (do)))' > a.prat
+  $ printf '(defn f () unit (for (i) (do)))' > a.prat
   $ prat a.prat
-  error: bad for: (for (i 0) (do))
+  error: bad for: (for (i) (do))
   [1]
 
   $ printf '(defn f () unit (do (slice)))' > a.prat
