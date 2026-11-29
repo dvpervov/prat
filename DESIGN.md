@@ -39,7 +39,7 @@ Separate **decisions** from **implementation**.
 - `(ptr T)`, structs, sum types (tagged unions)
 - Fixed arrays `(array T N)`, slices `(slice T)`
 - Function types: `(fn (A B) R ! {effects})`
-- `never` (bottom type, for `return` in expressions)
+- `never`: bottom type of `break`, `continue` and `return`; fits any expected type. Not writable in source yet.
 - Strings: Go-style. `str` is an immutable `{ptr, len}`, UTF-8 by convention; separate mutable byte buffer; conversions copy.
 - Equality: nominal for named types, structural for unnamed (like Go).
 - Monomorphic. Generics are meta functions (e.g. `(vec i64)`), memoized.
@@ -56,13 +56,13 @@ Expression-based. Illustrative syntax:
 (defn name ((x T) ...) R ! {effects} body)
 (extern name ((x T) ...) R ! {effects})
 (let ((x e) (y T e) ...) body)
-(var x T e)  (set x e)
+(var x e)  (var x T e)  (set x e)
 (if c a b)
 (match e ((some x) ...) ((none) ...))
-(while c body)
-(for (i 0 n) body)  (for (x xs) body)
+(while c body)  (break)  (continue)
+(for (i lo hi) body)  (for (x xs) body)
 (do e1 ... en)
-(return e)
+(return e)  (return)
 (new T e)  (make (slice T) n)
 (. s field)  (at xs i)
 ```
@@ -70,6 +70,11 @@ Expression-based. Illustrative syntax:
 - `let` is sequential; types are inferred, annotations optional.
 - No shadowing: rebinding a name in scope is an error.
 - `do` discards the values of all but the last expression (Go-style).
+- `var` appears directly inside `do`; it is visible in the rest of that `do`. Annotation optional.
+- `set` works on `var`s only (not parameters or `let` bindings) and has type `unit`.
+- `while` and `for` have type `unit`; bodies are single expressions.
+- `for (i lo hi)` is half-open (`lo <= i < hi`), step 1. Bounds are evaluated once and share one integer type, which is `i`'s type. `i` is immutable.
+- `(return)` is allowed only in functions returning `unit`.
 - Operators are calls to built-ins, all binary except `not`: `+ - * / %`, `< <= > >=`, `= !=`, `and or not`.
 - String built-ins: `print`, `println`, `len`. `=` on strings compares bytes.
 - Entry point: `(defn main () i64 ...)`; its result is the exit code.
@@ -92,8 +97,8 @@ Expression-based. Illustrative syntax:
 
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
 
-- Types: integers, `bool`, `unit`, `str`.
-- Forms: `defn`, `extern`, `let`, `do`, `if`, `as`, calls.
+- Types: integers, `bool`, `unit`, `str`, `never` (internal).
+- Forms: `defn`, `extern`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges, `break`, `continue`, `return`, `as`, calls.
 - Effect checking as described above.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
 
@@ -105,5 +110,5 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Minimal meta API; meta code purity and capabilities (e.g. restricted file reads).
 - Static ↔ meta value mapping (for testing bodies against specs).
 - Dependencies (Go-style).
-- Concrete syntax details (`for`, `match`, struct and sum type declarations).
+- Concrete syntax details (`for` over slices, `match`, struct and sum type declarations).
 - Possible refinement: writes into memory allocated in the same function don't count as `mut`.
