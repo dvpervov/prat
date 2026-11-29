@@ -42,8 +42,9 @@ let split_imports path (forms : Sexp.t list) =
 
 let prelude () = Ast.of_sexp (Sexp.parse_all Prelude.source)
 
-let compile ?(abstract = []) decls ~c_path ~exe =
+let compile ?(abstract = []) ?(hidden = []) decls ~c_path ~exe =
   Check.abstract := abstract;
+  Check.hidden := hidden;
   let decls, warnings = Check.program decls in
   List.iter (fun w -> prerr_endline ("warning: " ^ w)) warnings;
   let c = Emit.program decls in
@@ -59,6 +60,7 @@ type package = {
   names : string list;
   exported : string list;
   abstract : string list;
+  hidden : string list;
 }
 
 let qualifier i = match i.alias with Some a -> a | None -> Filename.basename i.pkg
@@ -109,7 +111,7 @@ let load_package root project entry rel =
   let names = List.filter (( <> ) "") (List.map Check.decl_name decls) in
   let types = List.filter_map (function Ast.Struct { name; _ } | Enum { name; _ } -> Some name | _ -> None) decls in
   let exports = List.concat_map (fun f -> f.exports) files in
-  if exports = [] then { files; names; exported = names; abstract = [] }
+  if exports = [] then { files; names; exported = names; abstract = []; hidden = [] }
   else
     let pkg = if rel = "" then "the main package" else rel in
     List.iteri
@@ -148,7 +150,8 @@ let load_package root project entry rel =
     let abstract =
       List.filter_map (fun t -> if List.mem (t, true) exports then None else Some (prefix ^ t)) types
     in
-    { files; names; exported; abstract }
+    let hidden = List.filter_map (fun n -> if List.mem n exported then None else Some (prefix ^ n)) names in
+    { files; names; exported; abstract; hidden }
 
 let load_all root project entry =
   let loaded = Hashtbl.create 8 in
@@ -217,7 +220,9 @@ let single path =
   check_distinct path "bring in" (List.concat_map (fun (i : import) -> i.names) imports);
   let decls = Ast.of_sexp forms in
   let names = List.filter (( <> ) "") (List.map Check.decl_name decls) in
-  let pkg = { files = [ { path; imports; exports = []; decls } ]; names; exported = names; abstract = [] } in
+  let pkg =
+    { files = [ { path; imports; exports = []; decls } ]; names; exported = names; abstract = []; hidden = [] }
+  in
   let base = Filename.remove_extension path in
   compile (prelude () @ resolve "" [ ("", pkg) ]) ~c_path:(base ^ ".c") ~exe:base
 
@@ -229,7 +234,8 @@ let target root project (name, main) =
   if not (Sys.file_exists build) then Sys.mkdir build 0o755;
   let exe = Filename.concat build name in
   let abstract = List.concat_map (fun (_, p) -> p.abstract) packages in
-  compile ~abstract (prelude () @ resolve entry packages) ~c_path:(exe ^ ".c") ~exe
+  let hidden = List.concat_map (fun (_, p) -> p.hidden) packages in
+  compile ~abstract ~hidden (prelude () @ resolve entry packages) ~c_path:(exe ^ ".c") ~exe
 
 let project selected =
   let root =

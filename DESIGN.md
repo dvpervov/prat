@@ -112,6 +112,7 @@ Expression-based. Illustrative syntax:
   - `std/str`: `concat`, `sub`, `append`, `append-rune`, `parse-f64`, `parse-i64` (home of `str` and `buf`)
   - `std/map`: `get`, `put`, `del`
   - `std/error`: `msg`, `cause`
+- Method sugar: `(x.f args...)`, where `x` is a variable of type `T`, calls `f` from `T`'s home package with `x` first: `(s.sub 0 3)`, `(b.append "x")`, `(m.get k)`, `(e.msg)`, `(p.norm)`. Home packages: `str`/`buf` → `std/str`, maps → `std/map`, `error` → `std/error`, structs and enums → their own package. The function's first parameter must have type `T`; exports apply; no import is needed. The receiver must be a variable. One package can have only one function per name, so two types in one package cannot share a method name.
 - Strings, Go-style: `(at s i)` is a byte (`u8`), `(str/sub s lo hi)` a substring by byte offsets (shares bytes, bounds-checked). `(for (c s) ...)` iterates code points (`i32`), decoding UTF-8; invalid bytes yield U+FFFD. `(str/append-rune b c)` appends a code point as UTF-8.
 - `(map/get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for (k v m) ...)` is told apart from a range `for` by the type of `m`. Changing a map while iterating over it is unspecified.
 - `(return)` is allowed only in functions returning `unit`.

@@ -74,6 +74,7 @@ let structs : (string * (string * ty) list) list ref = ref []
 let enums : (string * (string list * (string * (string * ty) list) list)) list ref = ref []
 let deferrors : (string * string) list ref = ref []
 let abstract : string list ref = ref []
+let hidden : string list ref = ref []
 let current_pkg = ref ""
 
 let owner n = match String.rindex_opt n '/' with Some i -> String.sub n 0 (i + 1) | None -> ""
@@ -334,6 +335,27 @@ let rec infer sigs env (e : expr) : Tast.expr =
       let args = List.map (infer sigs env) args in
       call f args (builtin_ty f (List.map (fun (a : Tast.expr) -> a.ty) args))
   | Construct (s, fields) -> named sigs env s fields None
+  | Call (f, args) when match split_variant f with Some (x, _) -> List.mem_assoc x env | None -> false ->
+      let x, m = Option.get (split_variant f) in
+      let t = fst (List.assoc x env) in
+      let home =
+        match t with
+        | TStr | TBuf -> "std/str/"
+        | TMap _ -> "std/map/"
+        | TError -> "std/error/"
+        | TNamed (n, _) when not (List.mem n [ "option"; "result" ]) -> owner n
+        | t -> error "%s has no methods" (show_ty t)
+      in
+      let fn = home ^ m in
+      if List.mem fn builtins then infer sigs env (Call (fn, Var x :: args))
+      else (
+        match List.assoc_opt fn sigs with
+        | Some (first :: _, _) when first = t ->
+            if List.mem fn !hidden && owner fn <> !current_pkg then
+              error "%s does not export %s" (String.sub home 0 (max 0 (String.length home - 1))) m;
+            infer sigs env (Call (fn, Var x :: args))
+        | Some _ -> error "%s is not a method of %s: its first parameter has another type" m (show_ty t)
+        | None -> error "%s has no method %s" (show_ty t) m)
   | Call (f, args) when List.mem_assoc f !structs || split_variant f <> None ->
       positional sigs env f args None
   | Match (e, arms) -> match_ sigs env e arms None
@@ -428,7 +450,8 @@ and check sigs env (e : expr) (expected : ty) : Tast.expr =
   | Match (e, arms) -> match_ sigs env e arms (Some expected)
   | Var x when split_variant x <> None -> construct sigs env x [] (Some expected)
   | Construct (s, fields) -> named sigs env s fields (Some expected)
-  | Call (f, args) when split_variant f <> None -> positional sigs env f args (Some expected)
+  | Call (f, args) when match split_variant f with Some (x, _) -> not (List.mem_assoc x env) | None -> false ->
+      positional sigs env f args (Some expected)
   | _ -> infer sigs env e
 
 and if_ sigs env c (a : Tast.expr) (b : Tast.expr) =
