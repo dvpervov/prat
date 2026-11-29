@@ -9,9 +9,10 @@ let escape name =
   let b = Buffer.create (String.length name) in
   String.iter
     (function
-      | ('a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_') as c -> Buffer.add_char b c
-      | '-' -> Buffer.add_char b '_'
-      | c -> Printf.bprintf b "_%02x" (Char.code c))
+      | ('a' .. 'z' | 'A' .. 'Z' | '0' .. '9') as c -> Buffer.add_char b c
+      | '_' -> Buffer.add_string b "__"
+      | '-' -> Buffer.add_string b "_d"
+      | c -> Printf.bprintf b "_x%02x" (Char.code c))
     name;
   Buffer.contents b
 
@@ -84,7 +85,7 @@ let c_str s =
 let wrapping = [ ("+", "+"); ("-", "-"); ("*", "*") ]
 
 let plain =
-  [ ("/", "/"); ("%", "%"); ("<", "<"); ("<=", "<="); (">", ">"); (">=", ">=");
+  [ ("<", "<"); ("<=", "<="); (">", ">"); (">=", ">=");
     ("=", "=="); ("!=", "!="); ("and", "&&"); ("or", "||") ]
 
 let ends_with_decl e =
@@ -114,20 +115,25 @@ let variants_of = function
       List.map (fun (v, fs) -> (v, List.map (fun (f, t) -> (f, Check.subst params args t)) fs)) variants
   | _ -> assert false
 
-let simple e = match e.desc with Int _ | Bool _ | Str _ | Var _ | Temp _ -> true | _ -> false
+let simple e = match e.desc with Int _ | Float _ | Bool _ | Str _ | Var _ | Temp _ -> true | _ -> false
+let alloc t = match t with TInt _ | TFloat _ | TBool | TUnit | TNever -> "GC_malloc_atomic" | _ -> "GC_malloc"
+
+let literal e = match e.desc with Int _ | Float _ | Bool _ | Str _ | Temp _ -> true | _ -> false
 
 let c_map_new kt vt =
   Printf.sprintf "prat_rt_map_new(%d, sizeof(%s), sizeof(%s))" (if kt = TStr then 1 else 0) (c_ty kt) (c_ty vt)
 
 let needs_temps f args =
-  not (List.mem f [ "and"; "or"; "std/map/get"; "std/map/put"; "std/map/del"; "std/str/sub"; "std/vec/push"; "std/vec/pop"; "std/vec/to-slice" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
+  not (List.mem f [ "and"; "or"; "std/map/get"; "std/map/put"; "std/map/del"; "std/str/sub"; "std/vec/push"; "std/vec/pop"; "std/vec/to-slice" ])
+  && List.exists (fun a -> not (simple a)) args
+  && List.length (List.filter (fun a -> not (literal a)) args) >= 2
 
 let rec c_expr c_fn e =
   match e.desc with
   | Call (f, args) when needs_temps f args ->
       let decls = Buffer.create 64 in
       let arg a =
-        if simple a then a
+        if literal a then a
         else (
           incr temp_counter;
           let n = !temp_counter in
@@ -282,7 +288,8 @@ let rec c_expr c_fn e =
       let pushes =
         List.map (fun x -> Printf.sprintf "prat_e = %s; prat_rt_vec_push(prat_vv, &prat_e); " (c_expr c_fn x)) es
       in
-      Printf.sprintf "({ prat_vec prat_vv = prat_rt_vec_new(sizeof(%s)); %s prat_e; %sprat_vv; })" et et
+      Printf.sprintf "({ prat_vec prat_vv = prat_rt_vec_new(sizeof(%s), %d); %s prat_e; %sprat_vv; })" et
+        (if alloc (elem_ty e.ty) = "GC_malloc_atomic" then 1 else 0) et
         (String.concat "" pushes)
   | Call ("std/vec/push", [ v; x ]) ->
       Printf.sprintf "({ prat_vec prat_vv = %s; %s prat_e = %s; prat_rt_vec_push(prat_vv, &prat_e); (prat_unit)0; })"
@@ -295,8 +302,8 @@ let rec c_expr c_fn e =
   | Call ("std/vec/to-slice", [ v ]) ->
       let et = c_ty (elem_ty v.ty) in
       Printf.sprintf
-        "({ prat_vec prat_vv = %s; %s *prat_p = GC_malloc((size_t)prat_vv->len * sizeof(%s) + 1); if (prat_vv->len > 0) memcpy(prat_p, prat_vv->ptr, (size_t)prat_vv->len * sizeof(%s)); (%s){prat_p, prat_vv->len}; })"
-        (c_expr c_fn v) et et et (c_ty e.ty)
+        "({ prat_vec prat_vv = %s; %s *prat_p = %s((size_t)prat_vv->len * sizeof(%s) + 1); if (prat_vv->len > 0) memcpy(prat_p, prat_vv->ptr, (size_t)prat_vv->len * sizeof(%s)); (%s){prat_p, prat_vv->len}; })"
+        (c_expr c_fn v) et (alloc (elem_ty v.ty)) et et (c_ty e.ty)
   | Call ("at", [ xs; i ]) when (match xs.ty with TVec _ -> true | _ -> false) ->
       Printf.sprintf
         "({ prat_vec prat_vv = %s; int64_t prat_i = (int64_t)%s; if ((uint64_t)prat_i >= (uint64_t)prat_vv->len) prat_rt_oob(prat_i, prat_vv->len); ((%s *)prat_vv->ptr)[prat_i]; })"
@@ -339,17 +346,17 @@ let rec c_expr c_fn e =
   | SliceLit es ->
       let et = c_ty (elem_ty e.ty) in
       let init = List.mapi (fun i x -> Printf.sprintf "prat_p[%d] = %s; " i (c_expr c_fn x)) es in
-      Printf.sprintf "({ %s *prat_p = GC_malloc(%d * sizeof(%s)); %s(%s){prat_p, %d}; })" et
+      Printf.sprintf "({ %s *prat_p = %s(%d * sizeof(%s)); %s(%s){prat_p, %d}; })" et (alloc (elem_ty e.ty))
         (List.length es) et (String.concat "" init) (c_ty e.ty) (List.length es)
   | Make None -> (
       match e.ty with
       | TMap (kt, vt) -> c_map_new kt vt
-      | TVec t -> Printf.sprintf "prat_rt_vec_new(sizeof(%s))" (c_ty t)
+      | TVec t -> Printf.sprintf "prat_rt_vec_new(sizeof(%s), %d)" (c_ty t) (if alloc t = "GC_malloc_atomic" then 1 else 0)
       | _ -> "prat_rt_buf_new()")
   | Make (Some n) ->
       Printf.sprintf
-        "({ int64_t prat_n = %s; if (prat_n < 0) prat_rt_bad_len(prat_n); (%s){GC_malloc((size_t)prat_n * sizeof(%s)), prat_n}; })"
-        (c_expr c_fn n) (c_ty e.ty) (c_ty (elem_ty e.ty))
+        "({ int64_t prat_n = %s; if (prat_n < 0) prat_rt_bad_len(prat_n); size_t prat_sz = (size_t)prat_n * sizeof(%s); void *prat_m = %s(prat_sz + 1); memset(prat_m, 0, prat_sz); (%s){prat_m, prat_n}; })"
+        (c_expr c_fn n) (c_ty (elem_ty e.ty)) (alloc (elem_ty e.ty)) (c_ty e.ty)
   | Call ("at", [ xs; i ]) ->
       Printf.sprintf
         "({ %s prat_s = %s; int64_t prat_i = (int64_t)%s; if ((uint64_t)prat_i >= (uint64_t)prat_s.len) prat_rt_oob(prat_i, prat_s.len); prat_s.ptr[prat_i]; })"
@@ -395,6 +402,19 @@ let rec c_expr c_fn e =
       Printf.sprintf "prat_rt_str_eq(%s, %s)" (c_expr c_fn a) (c_expr c_fn b)
   | Call ("!=", [ a; b ]) when a.ty = TStr ->
       Printf.sprintf "(!prat_rt_str_eq(%s, %s))" (c_expr c_fn a) (c_expr c_fn b)
+  | Call ((("/" | "%") as op), [ a; b ]) when not (Check.is_int a.ty) ->
+      Printf.sprintf "(%s %s %s)" (c_expr c_fn a) op (c_expr c_fn b)
+  | Call ((("/" | "%") as op), [ a; b ]) ->
+      let t = c_ty a.ty and u = c_uwork a.ty in
+      let signed = match a.ty with TInt { signed; _ } -> signed | _ -> false in
+      let result =
+        match (op, signed) with
+        | "/", true -> Printf.sprintf "prat_b == -1 ? (%s)((%s)0 - (%s)prat_a) : (%s)(prat_a / prat_b)" t u u t
+        | _, true -> Printf.sprintf "prat_b == -1 ? (%s)0 : (%s)(prat_a %% prat_b)" t t
+        | _ -> Printf.sprintf "(%s)(prat_a %s prat_b)" t op
+      in
+      Printf.sprintf "({ %s prat_a = %s; %s prat_b = %s; if (prat_b == 0) prat_rt_div_zero(); %s; })" t
+        (c_expr c_fn a) t (c_expr c_fn b) result
   | Call (op, [ a; b ]) when List.mem_assoc op wrapping && not (Check.is_int a.ty) ->
       Printf.sprintf "(%s %s %s)" (c_expr c_fn a) op (c_expr c_fn b)
   | Call (op, [ a; b ]) when List.mem_assoc op wrapping ->
@@ -488,7 +508,7 @@ static prat_str prat_rt_buf_str(prat_buf b) {
 }
 
 static prat_str prat_rt_str_float(double v, int max_prec, bool single) {
-  char tmp[40];
+  char tmp[400];
   int n = 0;
   if (v != v) n = snprintf(tmp, sizeof tmp, "nan");
   else if (isinf(v)) n = snprintf(tmp, sizeof tmp, v > 0 ? "inf" : "-inf");
@@ -501,7 +521,8 @@ static prat_str prat_rt_str_float(double v, int max_prec, bool single) {
     int exp = atoi(strchr(tmp, 'e') + 1);
     if (exp >= -5 && exp < 17) {
       int decimals = prec - 1 - exp;
-      n = snprintf(tmp, sizeof tmp, "%.*f", decimals > 0 ? decimals : 0, v);
+      decimals = decimals < 0 ? 0 : decimals > 24 ? 24 : decimals;
+      n = snprintf(tmp, sizeof tmp, "%.*f", decimals, v);
       if (!strchr(tmp, '.')) n += snprintf(tmp + n, sizeof tmp - n, ".0");
     }
   }
@@ -583,7 +604,7 @@ static void prat_rt_map_insert(prat_map m, const void *k, const void *v) {
 
 static void prat_rt_map_grow(prat_map m) {
   prat_map_data old = *m;
-  m->cap = old.cap > 0 ? old.cap * 2 : 8;
+  m->cap = old.cap == 0 ? 8 : (m->len + 1) * 4 <= old.cap ? old.cap : old.cap * 2;
   m->keys = GC_malloc((size_t)(m->cap * m->ksize));
   m->vals = GC_malloc((size_t)(m->cap * m->vsize));
   m->state = GC_malloc_atomic((size_t)m->cap);
@@ -727,25 +748,33 @@ typedef struct {
   uint8_t *ptr;
   int64_t len, cap;
   int32_t esize;
+  int32_t atomic;
 } prat_vec_data;
 typedef prat_vec_data *prat_vec;
 
-static prat_vec prat_rt_vec_new(int32_t esize) {
+static prat_vec prat_rt_vec_new(int32_t esize, int32_t atomic) {
   prat_vec v = GC_malloc(sizeof(prat_vec_data));
   v->esize = esize;
+  v->atomic = atomic;
   return v;
 }
 
 static void prat_rt_vec_push(prat_vec v, const void *e) {
   if (v->len == v->cap) {
     int64_t cap = v->cap > 0 ? v->cap * 2 : 8;
-    uint8_t *p = GC_malloc((size_t)(cap * v->esize));
+    uint8_t *p = v->atomic ? GC_malloc_atomic((size_t)(cap * v->esize)) : GC_malloc((size_t)(cap * v->esize));
     if (v->len > 0) memcpy(p, v->ptr, (size_t)(v->len * v->esize));
     v->ptr = p;
     v->cap = cap;
   }
   memcpy(v->ptr + v->len * v->esize, e, (size_t)v->esize);
   v->len++;
+}
+
+static void prat_rt_div_zero(void) {
+  fflush(stdout);
+  fprintf(stderr, "division by zero\n");
+  exit(2);
 }
 
 static void prat_rt_oob(int64_t i, int64_t len) {

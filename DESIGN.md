@@ -55,7 +55,8 @@ Separate **decisions** from **implementation**.
 - Conversions are explicit only: `(as T e)` between numeric types; the operand's type is inferred. Integer narrowing truncates; float → int saturates (NaN → 0), like Rust.
 - `(str x)` on floats prints the shortest round-trip decimal: fixed notation when the decimal exponent is in `-5 ≤ exp < 17` (whole numbers end in `.0`), exponent notation otherwise (`1e+20`, `1e-06`).
 - `(str/parse-f64 s)` / `(str/parse-i64 s)` return `option`, via C `strtod`/`strtoll`; the whole string must be consumed. Core builtins and the future std rely on C where it makes sense.
-- Integer arithmetic wraps for every width.
+- Integer arithmetic wraps for every width. Integer division or remainder by zero is a runtime error (exit 2); signed `MIN / -1` wraps.
+- Integer literals above `i64` range (up to `2^64-1`) are unsigned and fit only `u64` (or floats).
 - `unit` is a one-byte dummy value in C.
 
 ### Core forms
@@ -74,7 +75,7 @@ Expression-based. Illustrative syntax:
 (do e1 ... en)
 (return e)  (return)
 (new T e)  (make (slice T) n)  (make buf)  (make (map K V))  (slice T e ...)  (map K V (k v) ...)
-(map/get m k)  (map/put m k v)  (map/del m k)  (for (k v m) body)    ; from std/map
+(map/get m k)  (map/put m k v)  (map/del m k)  (for ((k v) m) body)    ; from std/map
 (. s field)  (at xs i)  (set (at xs i) v)  (set (. s field) v)
 (defstruct point (x i64) (y i64))
 (point 1 2)  (point :y 2 :x 1)
@@ -118,7 +119,7 @@ Expression-based. Illustrative syntax:
   - `std/error`: `msg`, `cause`
 - Method sugar: `(x.f args...)`, where `x` is a variable of type `T`, calls `f` from `T`'s home package with `x` first: `(s.sub 0 3)`, `(b.append "x")`, `(m.get k)`, `(e.msg)`, `(p.norm)`. Home packages: `str`/`buf` → `std/str`, maps → `std/map`, vecs → `std/vec`, `error` → `std/error`, structs and enums → their own package. The function's first parameter must have type `T`; exports apply; no import is needed. The receiver must be a variable. One package can have only one function per name, so two types in one package cannot share a method name.
 - Strings, Go-style: `(at s i)` is a byte (`u8`), `(str/sub s lo hi)` a substring by byte offsets (shares bytes, bounds-checked). `(for (c s) ...)` iterates code points (`i32`), decoding UTF-8; invalid bytes yield U+FFFD. `(str/append-rune b c)` appends a code point as UTF-8.
-- `(map/get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for (k v m) ...)` is told apart from a range `for` by the type of `m`. Changing a map while iterating over it is unspecified.
+- `(map/get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for ((k v) m) ...)` iterates a map. Changing a map while iterating over it is unspecified.
 - `(return)` is allowed only in functions returning `unit`.
 - Operators are calls to built-ins, all binary except `not`: `+ - * / %`, `< <= > >=`, `= !=`, `and or not`.
 - `=` on strings compares bytes.

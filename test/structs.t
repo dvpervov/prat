@@ -34,7 +34,7 @@ Declaration errors:
 
   $ printf '(defstruct a (b b)) (defstruct b (a a)) (defn main () i64 0)' > a.prat
   $ prat a.prat
-  error: type b contains itself
+  error: type a contains itself
   [1]
 
   $ printf '(defstruct i64 (x i64)) (defn main () i64 0)' > a.prat

@@ -3,6 +3,7 @@ type pos = { file : string; line : int; col : int }
 type t =
   | Sym of string
   | Int of int64
+  | UInt of int64
   | Float of float
   | Str of string
   | Char of int
@@ -29,6 +30,7 @@ let parse_all ?(file = "") src =
     match !tok with
     | Lexer.SYM s -> next (); Sym s
     | INT n -> next (); Int n
+    | UINT n -> next (); UInt n
     | FLOAT f -> next (); Float f
     | STR s -> next (); Str s
     | CHAR c -> next (); Char c
@@ -73,6 +75,7 @@ let escape s =
 let rec to_string = function
   | Sym s -> s
   | Int n -> Int64.to_string n
+  | UInt n -> Printf.sprintf "%Lu" n
   | Float f -> float_to_string f
   | Str s -> "\"" ^ escape s ^ "\""
   | Char 10 -> "\\newline"

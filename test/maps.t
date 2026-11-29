@@ -30,7 +30,7 @@ Errors:
   error: a.prat:1:34: in f: = cannot be applied to ((map str i64) (map str i64))
   [1]
 
-  $ printf '(defn f ((m (map str i64))) unit (for (k k m) (do)))' > a.prat
+  $ printf '(defn f ((m (map str i64))) unit (for ((k k) m) (do)))' > a.prat
   $ prat a.prat
   error: a.prat:1:34: in f: k is already defined
   [1]
@@ -64,7 +64,7 @@ Running:
   >         (println (concat (show (get counts "b")) " " (str (len counts))))
   >         (println (match (get names 2) ((some s) s) ((none) "?")))
   >         (var total 0)
-  >         (for (k v counts) (set total (+ total (+ v (len k)))))
+  >         (for ((k v) counts) (set total (+ total (+ v (len k)))))
   >         (println (str total))
   >         (for (i 0 1000) (put alias i (* i 2)))
   >         (for (i 0 500) (del big (* i 2)))

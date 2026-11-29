@@ -210,7 +210,7 @@
      (let ((out (make buf)))
        (var first true)
        (append out "{")
-       (for (k x fields)
+       (for ((k x) fields)
          (if first (set first false) (append out ","))
          (append out (quote-str k))
          (append out ":")

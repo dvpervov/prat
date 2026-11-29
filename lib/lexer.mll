@@ -6,6 +6,7 @@ type token =
   | RBRACE
   | SYM of string
   | INT of int64
+  | UINT of int64
   | FLOAT of float
   | STR of string
   | CHAR of int
@@ -57,7 +58,13 @@ rule token = parse
   | ",@"                 { COMMA_AT }
   | ','                  { COMMA }
   | '"'                  { STR (string (Buffer.create 16) lexbuf) }
-  | int as s             { INT (Int64.of_string s) }
+  | int as s             {
+      match Int64.of_string_opt s with
+      | Some n -> INT n
+      | None -> (
+          match (s.[0], Int64.of_string_opt ("0u" ^ s)) with
+          | '-', _ | _, None -> fail lexbuf ("integer literal too large: " ^ s)
+          | _, Some n -> UINT n) }
   | float as s           { FLOAT (float_of_string s) }
   | '\\' 'u' (hex hex hex hex as h) { CHAR (int_of_string ("0x" ^ h)) }
   | '\\' (word as w)     { CHAR (named lexbuf w) }

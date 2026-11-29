@@ -6,6 +6,7 @@ type effect = Io | Mut | Label of string
 
 type expr =
   | Int of int64
+  | UInt of int64
   | Bool of bool
   | Float of float
   | Char of int
@@ -25,6 +26,7 @@ type expr =
   | Return of expr option
   | For of string * expr * expr * expr
   | ForEach of string * expr * expr
+  | ForMap of string * string * expr * expr
   | SliceLit of ty * expr list
   | Make of ty * expr option
   | MapLit of ty * ty * (expr * expr) list
@@ -100,6 +102,7 @@ let rec expr_of_sexp (s : Sexp.t) : expr =
 
 and expr_form : Sexp.t -> expr = function
   | Int n -> Int n
+  | UInt n -> UInt n
   | Float f -> Float f
   | Str s -> Str s
   | Char c -> Char c
@@ -149,6 +152,8 @@ and expr_form : Sexp.t -> expr = function
   | List (_, Sym "match" :: _) as s -> error_at s "bad match: %s" (show s)
   | List (_, Sym "while" :: c :: (_ :: _ as body)) -> While (expr_of_sexp c, body_of_sexp body)
   | List (_, Sym "while" :: _) as s -> error_at s "bad while: %s" (show s)
+  | List (_, Sym "for" :: List (_, [ List (_, [ Sym k; Sym v ]); m ]) :: (_ :: _ as body)) ->
+      ForMap (k, v, expr_of_sexp m, body_of_sexp body)
   | List (_, Sym "for" :: List (_, [ Sym i; lo; hi ]) :: (_ :: _ as body)) ->
       For (i, expr_of_sexp lo, expr_of_sexp hi, body_of_sexp body)
   | List (_, Sym "for" :: List (_, [ Sym x; xs ]) :: (_ :: _ as body)) ->

@@ -134,6 +134,22 @@ let rec unify params pattern actual binds =
       List.fold_left2 (fun binds p t -> unify params p t binds) binds ps ts
   | _ -> binds
 
+let rec by_value seen t =
+  match t with
+  | TNamed (n, args) when List.mem_assoc n !structs || List.mem_assoc n !enums ->
+      if List.mem t seen then error "type %s contains itself" (show_ty t);
+      if List.length seen > 64 then error "type %s is nested too deeply" (show_ty t);
+      let fields =
+        match List.assoc_opt n !structs with
+        | Some fields -> List.map snd fields
+        | None ->
+            let params, variants = List.assoc n !enums in
+            if List.length params <> List.length args then []
+            else List.concat_map (fun (_, fs) -> List.map (fun (_, ft) -> subst params args ft) fs) variants
+      in
+      List.iter (by_value (t :: seen)) fields
+  | _ -> ()
+
 let split_variant name =
   match String.index_opt name '.' with
   | Some i when i > 0 && i < String.length name - 1 ->
@@ -174,13 +190,16 @@ let rec infer sigs env (e : expr) : Tast.expr =
       incr loop_depth;
       let body = Fun.protect ~finally:(fun () -> decr loop_depth) (fun () -> infer sigs env body) in
       mk (Tast.While (c, body)) TUnit
-  | For (k, Var v, m, body)
-    when match infer sigs env m with { ty = TMap _; _ } -> true | _ | (exception Error _) -> false ->
+  | ForMap (k, v, m, body) ->
       local_name sigs env k;
       local_name sigs env v;
       if k = v then error "%s is already defined" v;
       let m = infer sigs env m in
-      let kt, vt = match m.ty with TMap (kt, vt) -> (kt, vt) | _ -> assert false in
+      let kt, vt =
+        match m.ty with
+        | TMap (kt, vt) -> (kt, vt)
+        | t -> error "cannot iterate over %s as a map" (show_ty t)
+      in
       incr loop_depth;
       let body =
         Fun.protect
@@ -329,6 +348,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
       mk (Tast.Return e) TNever
   | Int n -> mk (Tast.Int n) i64
   | Char c -> mk (Tast.Int (Int64.of_int c)) (TInt { signed = true; bits = 32 })
+  | UInt n -> mk (Tast.Int n) (TInt { signed = false; bits = 64 })
   | Float f -> mk (Tast.Float f) (TFloat 64)
   | Bool b -> mk (Tast.Bool b) TBool
   | Str s -> mk (Tast.Str s) TStr
@@ -475,6 +495,12 @@ let rec infer sigs env (e : expr) : Tast.expr =
 and check sigs env (e : expr) (expected : ty) : Tast.expr =
   match e with
   | At (p, e) -> at p (fun () -> check sigs env e expected)
+  | UInt n when (match expected with TFloat _ -> true | _ -> false) ->
+      mk (Tast.Float (Int64.to_float n +. 18446744073709551616.0)) expected
+  | UInt n when is_int expected ->
+      if expected <> TInt { signed = false; bits = 64 } then
+        error "%Lu does not fit %s" n (show_ty expected);
+      mk (Tast.Int n) expected
   | Char c when is_int expected ->
       (match expected with
       | TInt { bits = 8; _ } when c >= 128 ->
@@ -766,7 +792,7 @@ let check_effects decls warn name effects body =
 
 let check_signature name params ret =
   check_unique ("parameter in " ^ name ^ ":") (List.map fst params);
-  try List.iter check_ty (ret :: List.map snd params)
+  try List.iter (fun t -> check_ty t; by_value [] t) (ret :: List.map snd params)
   with Error msg -> error "in %s: %s" name msg
 
 let check_decl sigs decls warn : decl -> Tast.decl = function
@@ -841,16 +867,8 @@ let setup decls =
   structs := List.filter_map (function Struct { name; fields } -> Some (name, fields) | _ -> None) decls;
   enums :=
     List.filter_map (function Enum { name; params; variants } -> Some (name, (params, variants)) | _ -> None) decls;
-  let fields_of n =
-    match List.assoc_opt n !structs with
-    | Some fields -> fields
-    | None -> ( match List.assoc_opt n !enums with Some (_, vs) -> List.concat_map snd vs | None -> [])
-  in
-  let rec by_value seen name =
-    if List.mem name seen then error "type %s contains itself" (List.hd seen);
-    List.iter (function _, TNamed (n, _) -> by_value (name :: seen) n | _ -> ()) (fields_of name)
-  in
-  List.iter (fun n -> by_value [] n) (List.map fst !structs @ List.map fst !enums);
+  List.iter (fun n -> by_value [] (TNamed (n, []))) (List.map fst !structs);
+  List.iter (fun (n, (params, _)) -> if params = [] then by_value [] (TNamed (n, []))) !enums;
   List.filter_map signature decls
 
 let program decls =

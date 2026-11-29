@@ -49,7 +49,7 @@ let rec ty ctx = function
 let rec expr ctx e =
   let ex = expr ctx and t = ty ctx in
   match e with
-  | Int _ | Float _ | Char _ | Bool _ | Str _ | Break | Continue -> e
+  | Int _ | UInt _ | Float _ | Char _ | Bool _ | Str _ | Break | Continue -> e
   | Var x -> Var (name ctx x)
   | Call (f, args) -> Call (name ctx f, List.map ex args)
   | If (a, b, c) -> If (ex a, ex b, ex c)
@@ -74,6 +74,10 @@ let rec expr ctx e =
   | ForEach (x, xs, body) ->
       binder ctx x;
       ForEach (x, ex xs, ex body)
+  | ForMap (k, v, m, body) ->
+      binder ctx k;
+      binder ctx v;
+      ForMap (k, v, ex m, ex body)
   | SliceLit (ty', es) -> SliceLit (t ty', List.map ex es)
   | Make (ty', n) -> Make (t ty', Option.map ex n)
   | MapLit (k, v, pairs) -> MapLit (t k, t v, List.map (fun (a, b) -> (ex a, ex b)) pairs)
