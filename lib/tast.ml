@@ -15,6 +15,7 @@ and desc =
   | While of expr * expr
   | Break
   | Continue
+  | Return of expr
 
 type decl =
   | Defn of {

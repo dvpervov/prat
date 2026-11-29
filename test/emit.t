@@ -159,3 +159,27 @@ break has type never, so it fits any branch type:
   $ prat never.prat
   $ ./never
   [15]
+
+return:
+
+  $ cat > ret.prat <<'X'
+  > (defn sign ((x i64)) i64
+  >   (do (if (< x 0) (return -1) (do))
+  >       (if (= x 0) (return 0) (do))
+  >       1))
+  > (defn isqrt ((n i64)) i64
+  >   (do (var i 0)
+  >       (while true
+  >         (do (if (= (* i i) n) (return i) (do))
+  >             (set i (+ i 1))))
+  >       -1))
+  > (defn early () unit ! {io}
+  >   (do (return)
+  >       (println "unreachable")))
+  > (defn main () i64
+  >   (do (early)
+  >       (+ (isqrt 49) (+ (sign -5) (+ (sign 0) (sign 5))))))
+  > X
+  $ prat ret.prat
+  $ ./ret
+  [7]

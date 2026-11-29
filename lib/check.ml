@@ -45,6 +45,7 @@ let fits n = function
 
 let conforms actual expected = actual = expected || actual = TNever
 let loop_depth = ref 0
+let current_ret = ref TUnit
 
 let rec infer sigs env (e : expr) : Tast.expr =
   match e with
@@ -60,6 +61,15 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | Continue ->
       if !loop_depth = 0 then error "continue outside of a loop";
       mk Tast.Continue TNever
+  | Return None ->
+      if !current_ret <> TUnit then
+        error "return without a value in a function returning %s" (show_ty !current_ret);
+      mk (Tast.Return (mk (Tast.Do []) TUnit)) TNever
+  | Return (Some e) ->
+      let e = check sigs env e !current_ret in
+      if not (conforms e.ty !current_ret) then
+        error "return value has type %s, expected %s" (show_ty e.ty) (show_ty !current_ret);
+      mk (Tast.Return e) TNever
   | Int n -> mk (Tast.Int n) i64
   | Bool b -> mk (Tast.Bool b) TBool
   | Str s -> mk (Tast.Str s) TStr
@@ -221,6 +231,7 @@ let rec calls (e : Tast.expr) =
   | As e | VarDecl (_, e) | Set (_, e) -> calls e
   | While (c, body) -> calls c @ calls body
   | Break | Continue -> []
+  | Return e -> calls e
 
 let check_effects decls warn name effects body =
   let declared = atoms effects in
@@ -251,6 +262,7 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
       Tast.Extern { name; params; ret; effects }
   | Defn { name; params; ret; effects; body } ->
       check_unique ("parameter in " ^ name ^ ":") (List.map fst params);
+      current_ret := ret;
       let body =
         try check sigs (List.map (fun (x, t) -> (x, (t, false))) params) body ret
         with Error msg -> error "in %s: %s" name msg

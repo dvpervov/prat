@@ -207,3 +207,20 @@ while, break, continue:
   $ prat a.prat
   error: in f: body has type unit, declared i64
   [1]
+
+return:
+
+  $ printf '(defn f () i64 (return))' > a.prat
+  $ prat a.prat
+  error: in f: return without a value in a function returning i64
+  [1]
+
+  $ printf '(defn f () i64 (return true))' > a.prat
+  $ prat a.prat
+  error: in f: return value has type bool, expected i64
+  [1]
+
+  $ printf '(defn f () u8 (return 300))' > a.prat
+  $ prat a.prat
+  error: in f: 300 does not fit u8
+  [1]

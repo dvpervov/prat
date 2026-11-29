@@ -62,3 +62,8 @@
   $ prat a.prat
   error: bad break: (break 1)
   [1]
+
+  $ printf '(defn f () i64 (return 1 2))' > a.prat
+  $ prat a.prat
+  error: bad return: (return 1 2)
+  [1]

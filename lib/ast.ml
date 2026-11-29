@@ -19,6 +19,7 @@ type expr =
   | While of expr * expr
   | Break
   | Continue
+  | Return of expr option
 
 type decl =
   | Defn of {
@@ -88,6 +89,9 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "break" :: _) as s -> error "bad break: %s" (show s)
   | List [ Sym "continue" ] -> Continue
   | List (Sym "continue" :: _) as s -> error "bad continue: %s" (show s)
+  | List [ Sym "return" ] -> Return None
+  | List [ Sym "return"; e ] -> Return (Some (expr_of_sexp e))
+  | List (Sym "return" :: _) as s -> error "bad return: %s" (show s)
   | List (Sym "as" :: _) as s -> error "bad as: %s" (show s)
   | List (Sym f :: args) -> Call (f, List.map expr_of_sexp args)
   | s -> error "bad expression: %s" (show s)

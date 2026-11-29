@@ -75,6 +75,7 @@ let rec c_expr c_fn e =
       Printf.sprintf "({ while (%s) { %s; } (prat_unit)0; })" (c_expr c_fn c) (c_expr c_fn body)
   | Break -> "({ break; (prat_unit)0; })"
   | Continue -> "({ continue; (prat_unit)0; })"
+  | Return x -> Printf.sprintf "({ return %s; (prat_unit)0; })" (c_expr c_fn x)
   | Let (bindings, body) ->
       let decl (x, e) = Printf.sprintf "%s %s = %s; " (c_ty e.ty) (c_var x) (c_expr c_fn e) in
       Printf.sprintf "({ %s%s; })" (String.concat "" (List.map decl bindings)) (c_expr c_fn body)
