@@ -276,3 +276,24 @@ for over slices:
   $ prat foreach.prat
   $ ./foreach
   [14]
+
+str and concat:
+
+  $ cat > strs.prat <<'X'
+  > (defn fact ((n i64)) i64 (if (<= n 1) 1 (* n (fact (- n 1)))))
+  > (defn main () i64
+  >   (do (println (concat "fact 10 = " (str (fact 10))))
+  >       (println (concat (str true) " " (str false) " " (str -42) " " (str (as i8 -128))))
+  >       (println (str (as u64 -1)))
+  >       (println (concat))
+  >       (println (concat "only"))
+  >       (len (concat "ab" (str 123)))))
+  > X
+  $ prat strs.prat
+  $ ./strs
+  fact 10 = 3628800
+  true false -42 -128
+  18446744073709551615
+  
+  only
+  [5]

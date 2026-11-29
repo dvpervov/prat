@@ -120,6 +120,17 @@ let rec c_expr c_fn e =
       Printf.sprintf
         "({ %s prat_s = %s; int64_t prat_i = (int64_t)%s; if ((uint64_t)prat_i >= (uint64_t)prat_s.len) prat_rt_oob(prat_i, prat_s.len); prat_s.ptr[prat_i]; })"
         (c_ty xs.ty) (c_expr c_fn xs) (c_expr c_fn i)
+  | Call ("str", [ a ]) -> (
+      match a.ty with
+      | TInt { signed = true; _ } -> Printf.sprintf "prat_rt_str_i64(%s)" (c_expr c_fn a)
+      | TInt { signed = false; _ } -> Printf.sprintf "prat_rt_str_u64(%s)" (c_expr c_fn a)
+      | TBool -> Printf.sprintf "(%s ? %s : %s)" (c_expr c_fn a) (c_str "true") (c_str "false")
+      | _ -> c_expr c_fn a)
+  | Call ("concat", parts) ->
+      let n = List.length parts in
+      let sets = List.mapi (fun i x -> Printf.sprintf "prat_c[%d] = %s; " i (c_expr c_fn x)) parts in
+      Printf.sprintf "({ prat_str prat_c[%d]; %sprat_rt_concat(%d, prat_c); })" (max n 1)
+        (String.concat "" sets) n
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
   | Call ("print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
   | Call ("println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)
@@ -161,6 +172,34 @@ static prat_unit prat_rt_println(prat_str s) {
 
 static bool prat_rt_str_eq(prat_str a, prat_str b) {
   return a.len == b.len && memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
+}
+
+static prat_str prat_rt_str_bytes(const char *s, int n) {
+  uint8_t *p = GC_malloc_atomic(n > 0 ? (size_t)n : 1);
+  memcpy(p, s, (size_t)n);
+  return (prat_str){p, n};
+}
+
+static prat_str prat_rt_str_i64(int64_t v) {
+  char tmp[24];
+  return prat_rt_str_bytes(tmp, snprintf(tmp, sizeof tmp, "%lld", (long long)v));
+}
+
+static prat_str prat_rt_str_u64(uint64_t v) {
+  char tmp[24];
+  return prat_rt_str_bytes(tmp, snprintf(tmp, sizeof tmp, "%llu", (unsigned long long)v));
+}
+
+static prat_str prat_rt_concat(int n, const prat_str *parts) {
+  int64_t len = 0;
+  for (int i = 0; i < n; i++) len += parts[i].len;
+  uint8_t *p = GC_malloc_atomic(len > 0 ? (size_t)len : 1);
+  int64_t off = 0;
+  for (int i = 0; i < n; i++) {
+    memcpy(p + off, parts[i].ptr, (size_t)parts[i].len);
+    off += parts[i].len;
+  }
+  return (prat_str){p, len};
 }
 
 static void prat_rt_oob(int64_t i, int64_t len) {

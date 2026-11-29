@@ -17,7 +17,7 @@ let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat" ]
 
 let is_int = function TInt _ -> true | _ -> false
 
@@ -33,6 +33,8 @@ let builtin f ts =
   | [ TStr ] when f = "print" || f = "println" -> Some TUnit
   | [ (TStr | TSlice _) ] when f = "len" -> Some i64
   | [ TSlice t; TInt _ ] when f = "at" -> Some t
+  | [ (TInt _ | TBool | TStr) ] when f = "str" -> Some TStr
+  | ts when f = "concat" && List.for_all (( = ) TStr) ts -> Some TStr
   | _ -> None
 
 let mk desc ty = { Tast.desc; ty }

@@ -339,3 +339,15 @@ for over slices:
   $ prat a.prat
   error: in f: unknown variable x
   [1]
+
+str and concat:
+
+  $ printf '(defn f () str (str (slice i64)))' > a.prat
+  $ prat a.prat
+  error: in f: str cannot be applied to ((slice i64))
+  [1]
+
+  $ printf '(defn f () str (concat "a" 1))' > a.prat
+  $ prat a.prat
+  error: in f: concat cannot be applied to (str i64)
+  [1]
