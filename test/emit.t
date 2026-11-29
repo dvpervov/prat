@@ -85,3 +85,26 @@ Unsigned comparison:
   $ prat cmp.prat
   $ ./cmp
   [1]
+
+Strings:
+
+  $ cat > hello.prat <<'X'
+  > (defn greet ((who str)) unit (do (print "Hello, ") (println who)))
+  > (defn main () i64
+  >   (do (greet "world!")
+  >       (println "tab:\t quote:\" backslash:\\ question:??=")
+  >       (len "héllo")))
+  > X
+  $ prat hello.prat
+  $ ./hello
+  Hello, world!
+  tab:	 quote:" backslash:\ question:??=
+  [6]
+
+  $ cat > streq.prat <<'X'
+  > (defn main () i64
+  >   (if (and (= "ab" "ab") (and (!= "ab" "abc") (!= "ab" "ac"))) 1 0))
+  > X
+  $ prat streq.prat
+  $ ./streq
+  [1]

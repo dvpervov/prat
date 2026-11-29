@@ -126,3 +126,25 @@ Integer types:
   $ prat a.prat
   error: in f: g expects (i32), got (i64)
   [1]
+
+Strings:
+
+  $ printf '(defn f () unit (print 1))' > a.prat
+  $ prat a.prat
+  error: in f: print cannot be applied to (i64)
+  [1]
+
+  $ printf '(defn f () bool (= "a" 1))' > a.prat
+  $ prat a.prat
+  error: in f: = cannot be applied to (str i64)
+  [1]
+
+  $ printf '(defn f () str (+ "a" "b"))' > a.prat
+  $ prat a.prat
+  error: in f: + cannot be applied to (str str)
+  [1]
+
+  $ printf '(defn len ((s str)) i64 0)' > a.prat
+  $ prat a.prat
+  error: cannot redefine built-in len
+  [1]

@@ -26,6 +26,7 @@ let c_ty = function
   | TInt { signed; bits } -> (if signed then "int" else "uint") ^ string_of_int bits ^ "_t"
   | TBool -> "bool"
   | TUnit -> "prat_unit"
+  | TStr -> "prat_str"
 
 let c_uwork = function TInt { bits = 64; _ } -> "uint64_t" | _ -> "uint32_t"
 let c_var x = "v_" ^ escape x
@@ -33,6 +34,17 @@ let c_var x = "v_" ^ escape x
 let c_int n ty =
   let lit = if n = Int64.min_int then "INT64_MIN" else Printf.sprintf "INT64_C(%Ld)" n in
   if ty = i64 then lit else Printf.sprintf "((%s)%s)" (c_ty ty) lit
+
+let c_str s =
+  let b = Buffer.create (String.length s + 16) in
+  String.iter
+    (function
+      | ('a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | ' ' | '!' | '#' .. '>' | '@' | '[' | ']' .. '~') as c
+        ->
+          Buffer.add_char b c
+      | c -> Printf.bprintf b "\\%03o" (Char.code c))
+    s;
+  Printf.sprintf "((prat_str){(const uint8_t *)\"%s\", %d})" (Buffer.contents b) (String.length s)
 
 let wrapping = [ ("+", "+"); ("-", "-"); ("*", "*") ]
 
@@ -45,6 +57,7 @@ let rec c_expr c_fn e =
   | Int n -> c_int n e.ty
   | As x -> Printf.sprintf "((%s)%s)" (c_ty e.ty) (c_expr c_fn x)
   | Bool b -> if b then "true" else "false"
+  | Str s -> c_str s
   | Var x -> c_var x
   | If (c, a, b) ->
       Printf.sprintf "(%s ? %s : %s)" (c_expr c_fn c) (c_expr c_fn a) (c_expr c_fn b)
@@ -54,6 +67,13 @@ let rec c_expr c_fn e =
   | Do [] -> "((prat_unit)0)"
   | Do es -> Printf.sprintf "({ %s; })" (String.concat "; " (List.map (c_expr c_fn) es))
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
+  | Call ("print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
+  | Call ("println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)
+  | Call ("len", [ a ]) -> Printf.sprintf "(%s).len" (c_expr c_fn a)
+  | Call ("=", [ a; b ]) when a.ty = TStr ->
+      Printf.sprintf "prat_rt_str_eq(%s, %s)" (c_expr c_fn a) (c_expr c_fn b)
+  | Call ("!=", [ a; b ]) when a.ty = TStr ->
+      Printf.sprintf "(!prat_rt_str_eq(%s, %s))" (c_expr c_fn a) (c_expr c_fn b)
   | Call (op, [ a; b ]) when List.mem_assoc op wrapping ->
       let u = c_uwork a.ty in
       Printf.sprintf "((%s)((%s)%s %s (%s)%s))" (c_ty a.ty) u (c_expr c_fn a)
@@ -62,6 +82,32 @@ let rec c_expr c_fn e =
       Printf.sprintf "(%s %s %s)" (c_expr c_fn a) (List.assoc op plain) (c_expr c_fn b)
   | Call (f, args) ->
       Printf.sprintf "%s(%s)" (c_fn f) (String.concat ", " (List.map (c_expr c_fn) args))
+
+let prelude =
+  {|#include <stdint.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t prat_unit;
+typedef struct { const uint8_t *ptr; int64_t len; } prat_str;
+
+static prat_unit prat_rt_print(prat_str s) {
+  fwrite(s.ptr, 1, (size_t)s.len, stdout);
+  return 0;
+}
+
+static prat_unit prat_rt_println(prat_str s) {
+  prat_rt_print(s);
+  fputc('\n', stdout);
+  return 0;
+}
+
+static bool prat_rt_str_eq(prat_str a, prat_str b) {
+  return a.len == b.len && memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
+}
+
+|}
 
 let c_params = function
   | [] -> "void"
@@ -84,8 +130,7 @@ let program decls =
   in
   if not has_main then error "missing (defn main () i64 ...)";
   let b = Buffer.create 1024 in
-  Buffer.add_string b
-    "#include <stdint.h>\n#include <stdbool.h>\n\ntypedef uint8_t prat_unit;\n\n";
+  Buffer.add_string b prelude;
   List.iter (fun d -> Printf.bprintf b "%s;\n" (header d)) decls;
   List.iter
     (function

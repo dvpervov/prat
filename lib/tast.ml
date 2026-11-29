@@ -3,6 +3,7 @@ type expr = { desc : desc; ty : Ast.ty }
 and desc =
   | Int of int64
   | Bool of bool
+  | Str of string
   | Var of string
   | Call of string * expr list
   | If of expr * expr * expr

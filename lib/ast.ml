@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TBool | TUnit
+type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -7,6 +7,7 @@ type effect = Io | Mut | Fail of string list | Label of string
 type expr =
   | Int of int64
   | Bool of bool
+  | Str of string
   | Var of string
   | Call of string * expr list
   | If of expr * expr * expr
@@ -39,6 +40,7 @@ let ty_of_sexp : Sexp.t -> ty = function
       TInt { signed = t.[0] = 'i'; bits = int_of_string (String.sub t 1 (String.length t - 1)) }
   | Sym "bool" -> TBool
   | Sym "unit" -> TUnit
+  | Sym "str" -> TStr
   | s -> error "unknown type: %s" (show s)
 
 let param_of_sexp : Sexp.t -> string * ty = function
@@ -59,6 +61,7 @@ let effect_of_sexp : Sexp.t -> effect = function
 
 let rec expr_of_sexp : Sexp.t -> expr = function
   | Int n -> Int n
+  | Str s -> Str s
   | Sym "true" -> Bool true
   | Sym "false" -> Bool false
   | Sym x -> Var x

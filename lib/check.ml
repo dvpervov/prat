@@ -8,13 +8,14 @@ let show_ty = function
   | TInt { signed; bits } -> (if signed then "i" else "u") ^ string_of_int bits
   | TBool -> "bool"
   | TUnit -> "unit"
+  | TStr -> "str"
 let show_tys ts = "(" ^ String.concat " " (List.map show_ty ts) ^ ")"
 
 let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len" ]
 
 let is_int = function TInt _ -> true | _ -> false
 
@@ -25,6 +26,8 @@ let builtin f ts =
   | [ a; b ] when a = b && List.mem f equality -> Some TBool
   | [ TBool; TBool ] when List.mem f logic -> Some TBool
   | [ TBool ] when f = "not" -> Some TBool
+  | [ TStr ] when f = "print" || f = "println" -> Some TUnit
+  | [ TStr ] when f = "len" -> Some i64
   | _ -> None
 
 let mk desc ty = { Tast.desc; ty }
@@ -43,6 +46,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
   match e with
   | Int n -> mk (Tast.Int n) i64
   | Bool b -> mk (Tast.Bool b) TBool
+  | Str s -> mk (Tast.Str s) TStr
   | Var x -> (
       match List.assoc_opt x env with
       | Some t -> mk (Tast.Var x) t
