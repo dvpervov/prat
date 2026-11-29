@@ -76,3 +76,97 @@ Running:
   42.0
   8
   error: empty / 5
+
+The error type:
+
+  $ printf '(defn f () unit (error-msg 1))' > a.prat
+  $ prat a.prat
+  error: in f: error-msg cannot be applied to (i64)
+  [1]
+
+  $ printf '(defstruct e (x i64)) (defn f ((x error)) i64 (match (error-as x e) ((some v) 1) ((none) 0)))' > a.prat
+  $ prat a.prat
+  error: in f: error-as: e has no deferror declaration
+  [1]
+
+  $ printf '(defstruct e (x i64)) (defn g () (result i64 e) (result.ok 1)) (defn f () (result i64 error) (result.ok (? g)))' > a.prat
+  $ prat a.prat
+  error: in f: e cannot be converted to error: declare (deferror e ...)
+  [1]
+
+deferror declarations:
+
+  $ printf '(deferror nope show) (defn show ((x i64)) str "") (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: deferror: unknown type nope
+  [1]
+
+  $ printf '(defstruct e (x i64)) (deferror e show) (defn show ((x i64)) str "") (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: deferror: show must be a function from e to str
+  [1]
+
+  $ printf '(defstruct e (x i64)) (deferror e show) (defn show ((x e)) str ! {io} (do (println "") "")) (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: deferror: show must be pure
+  [1]
+
+  $ printf '(defstruct e (x i64)) (deferror e show) (deferror e show) (defn show ((x e)) str "") (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: duplicate deferror for e
+  [1]
+
+  $ printf '(deferror option show) (defn show ((x i64)) str "") (defn main () i64 0)' > a.prat
+  $ prat a.prat
+  error: deferror: option is generic
+  [1]
+
+Errors as values, end to end:
+
+  $ cat > errs.prat <<'X'
+  > (defenum config-error (missing (key str)) (bad-value (key str) (got str)))
+  > (defn render-config-error ((e config-error)) str
+  >   (match e
+  >     ((missing k) (concat "missing key " k))
+  >     ((bad-value k g) (concat "bad value for " k ": " g))))
+  > (deferror config-error render-config-error)
+  > (defn lookup ((m (map str str)) (k str)) (result str config-error)
+  >   (match (get m k)
+  >     ((some v) (result.ok v))
+  >     ((none) (result.err (config-error.missing k)))))
+  > (defn port ((m (map str str))) (result i64 config-error)
+  >   (let ((s (? lookup m "port")))
+  >     (match (parse-i64 s)
+  >       ((some n) (result.ok n))
+  >       ((none) (result.err (config-error.bad-value "port" s))))))
+  > (defn load ((m (map str str))) (result i64 error)
+  >   (result.ok (? port m)))
+  > (defn start ((m (map str str))) (result i64 error)
+  >   (match (load m)
+  >     ((ok p) (result.ok p))
+  >     ((err e) (result.err (error "starting server" e)))))
+  > (defn kind ((e error)) str
+  >   (match (error-as e config-error)
+  >     ((some ce) (match ce ((missing k) (concat "missing " k)) ((bad-value k _) (concat "bad " k))))
+  >     ((none) "other")))
+  > (defn describe ((r (result i64 error))) str
+  >   (match r
+  >     ((ok p) (concat "port " (str p)))
+  >     ((err e) (concat (error-msg e) " [" (kind e) "]"))))
+  > (defn main () i64
+  >   (println (describe (start (map str str ("port" "8080")))))
+  >   (println (describe (start (map str str))))
+  >   (println (describe (start (map str str ("port" "x")))))
+  >   (println (describe (result.err (error "plain"))))
+  >   (println (match (error-cause (error "outer" (error "inner"))) ((some c) (error-msg c)) ((none) "no cause")))
+  >   (println (match (error-cause (error "alone")) ((some c) (error-msg c)) ((none) "no cause")))
+  >   0)
+  > X
+  $ prat errs.prat
+  $ ./errs
+  port 8080
+  starting server: missing key port [missing port]
+  starting server: bad value for port: x [bad port]
+  plain [other]
+  inner
+  no cause

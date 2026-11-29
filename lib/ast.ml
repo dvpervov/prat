@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TFloat of int | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string * ty list | TMap of ty * ty
+type ty = TInt of { signed : bool; bits : int } | TFloat of int | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string * ty list | TMap of ty * ty | TError
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -32,6 +32,7 @@ type expr =
   | SetField of expr * string * expr
   | Match of expr * (pattern * expr) list
   | Try of expr
+  | ErrorAs of expr * ty
 
 and pattern = PVariant of string * string list | PWild
 
@@ -51,6 +52,7 @@ type decl =
     }
   | Struct of { name : string; fields : (string * ty) list }
   | Enum of { name : string; params : string list; variants : (string * (string * ty) list) list }
+  | Deferror of { ty : string; fn : string }
 
 exception Error of string
 
@@ -67,6 +69,7 @@ let rec ty_of_sexp : Sexp.t -> ty = function
   | Sym "unit" -> TUnit
   | Sym "str" -> TStr
   | Sym "buf" -> TBuf
+  | Sym "error" -> TError
   | List [ Sym "slice"; t ] -> TSlice (ty_of_sexp t)
   | List [ Sym "map"; k; v ] -> TMap (ty_of_sexp k, ty_of_sexp v)
   | Sym name when not (is_keyword name) -> TNamed (name, [])
@@ -110,6 +113,8 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "set" :: _) as s -> error "bad set: %s" (show s)
   | List [ Sym "."; e; Sym f ] when not (is_keyword f) -> Field (expr_of_sexp e, f)
   | List (Sym "." :: _) as s -> error "bad field access: %s" (show s)
+  | List [ Sym "error-as"; e; t ] -> ErrorAs (expr_of_sexp e, ty_of_sexp t)
+  | List (Sym "error-as" :: _) as s -> error "bad error-as: %s" (show s)
   | List [ Sym "?"; (List _ as e) ] -> Try (expr_of_sexp e)
   | List [ Sym "?"; Sym x ] -> Try (Var x)
   | List (Sym "?" :: Sym f :: (_ :: _ as args)) -> Try (Call (f, List.map expr_of_sexp args))
@@ -209,6 +214,8 @@ let decl_of_sexp (s : Sexp.t) : decl =
       match signature_of_sexp rest with
       | name, params, ret, effects, [] -> Extern { name; params; ret; effects }
       | _ -> error "bad extern: %s" (show s))
+  | List [ Sym "deferror"; Sym ty; Sym fn ] -> Deferror { ty; fn }
+  | List (Sym "deferror" :: _) -> error "bad deferror: %s" (show s)
   | List (Sym "defstruct" :: Sym name :: fields) ->
       let field = function
         | Sexp.List [ Sym f; t ] when not (is_keyword f) -> (f, ty_of_sexp t)

@@ -75,6 +75,7 @@ let rec expr ctx e =
   | Field (e, f) -> Field (ex e, f)
   | SetField (place, f, v) -> SetField (ex place, f, ex v)
   | Try e -> Try (ex e)
+  | ErrorAs (e, ty') -> ErrorAs (ex e, t ty')
   | Match (e, arms) ->
       let arm (p, body) =
         (match p with
@@ -110,6 +111,7 @@ let decl ctx = function
   | Struct { name; fields } ->
       Struct
         { name = ctx.prefix ^ definition_name name; fields = List.map (fun (f, t) -> (f, ty ctx t)) fields }
+  | Deferror { ty; fn } -> Deferror { ty = name ctx ty; fn = name ctx fn }
   | Enum { name; params; variants } ->
       let ctx = { ctx with params } in
       Enum

@@ -30,7 +30,8 @@ and desc =
   | SetField of string * string list * expr
   | Variant of string * (string * expr) list
   | Match of expr * (string option * string list * expr) list
-  | Try of expr
+  | Try of expr * string option
+  | ErrorAs of expr
 
 type decl =
   | Defn of {
@@ -48,6 +49,7 @@ type decl =
     }
   | Struct of { name : string; fields : (string * Ast.ty) list }
   | Enum of { name : string; params : string list; variants : (string * (string * Ast.ty) list) list }
+  | Deferror of { ty : string; fn : string }
 
 let children e =
   match e.desc with
@@ -55,7 +57,7 @@ let children e =
   | As x | VarDecl (_, x) | Set (_, x) | Return x | Make (Some x) | Field (x, _) | SetField (_, _, x) -> [ x ]
   | Construct fields | Variant (_, fields) -> List.map snd fields
   | Match (e, arms) -> e :: List.map (fun (_, _, body) -> body) arms
-  | Try e -> [ e ]
+  | Try (e, _) | ErrorAs e -> [ e ]
   | Make None -> []
   | If (a, b, c) | SetAt (a, b, c) -> [ a; b; c ]
   | While (c, body) -> [ c; body ]

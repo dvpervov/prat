@@ -182,7 +182,7 @@ Implemented: single-file rule, `project.prat` with targets and defaults, package
 
 ## Errors
 
-Implemented: `result` (prelude) and `?` with matching error types. Not yet: `error`, `deferror`, `error-as`.
+Implemented.
 
 - Errors are values carried in `result`, like Go's `(T, error)`. There is no failure effect.
 - `?` propagates errors, like Go's `if err != nil { return err }` in one form:
@@ -191,10 +191,11 @@ Implemented: `result` (prelude) and `?` with matching error types. Not yet: `err
   - Allowed only in functions returning a `result` (or an `option`, for `option` values).
 - `error`: built-in common error type, so different errors can flow through one signature (like Go's `error` interface).
   - An `error` value holds a message, an optional cause (the error it wraps), and optionally the original typed value.
-  - `(error "msg")` creates one; wrapping adds context and keeps the cause.
+  - `(error "msg")` creates one; `(error "context" cause)` wraps one: the message becomes `"context: <cause message>"`.
+  - `(error-msg e)` returns the full message; `(error-cause e)` returns `(option error)`.
   - `(error-as e parse-error)` returns `(option parse-error)`, searching the cause chain (Go's `errors.As`). Enums serve as sentinels.
   - `?` converts an error to `error` when the enclosing function returns `error`; otherwise error types must match.
-  - A type converts to `error` only if declared: `(deferror parse-error render-parse-error)` names its message function.
+  - A type converts to `error` only if declared: `(deferror parse-error render-parse-error)` names its message function, which must be pure, of type `(T) -> str`, and in the same package as the type. The message is computed when converting.
 - Handle errors where they are still typed; convert to `error` when propagating upward for reporting.
 
 ## Implemented so far

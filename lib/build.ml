@@ -115,7 +115,7 @@ let load_package root project entry rel =
   in
   let files = List.map file names in
   let decls = List.concat_map (fun f -> f.decls) files in
-  let names = List.map Check.decl_name decls in
+  let names = List.filter (( <> ) "") (List.map Check.decl_name decls) in
   let types = List.filter_map (function Ast.Struct { name; _ } | Enum { name; _ } -> Some name | _ -> None) decls in
   let exports = List.concat_map (fun f -> f.exports) files in
   if exports = [] then { files; names; exported = names; abstract = [] }

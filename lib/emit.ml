@@ -30,6 +30,7 @@ let rec mangle = function
   | TStr -> "str"
   | TSlice t -> "slice_" ^ mangle t
   | TBuf -> "buf"
+  | TError -> "error"
   | TMap (k, v) -> "map_" ^ mangle k ^ "_" ^ mangle v
   | TNamed (n, args) -> "s_" ^ escape n ^ String.concat "" (List.map (fun a -> "_" ^ mangle a) args)
 
@@ -42,6 +43,7 @@ let c_ty = function
   | TStr -> "prat_str"
   | TSlice _ as t -> "prat_" ^ mangle t
   | TBuf -> "prat_buf"
+  | TError -> "prat_error"
   | TMap _ -> "prat_map"
   | TNamed _ as t -> "prat_" ^ mangle t
 
@@ -90,6 +92,7 @@ let ends_with_decl e =
 
 let temp_counter = ref 0
 let current_ret = ref TUnit
+let error_ids : (string * int) list ref = ref []
 let enums : (string * (string list * (string * (string * ty) list) list)) list ref = ref []
 let structs : (string * (string * ty) list) list ref = ref []
 let c_variant v = "u_" ^ escape v
@@ -150,7 +153,7 @@ let rec c_expr c_fn e =
       in
       Printf.sprintf "({ %s prat_v; prat_v.tag = %d; %sprat_v; })" (c_ty e.ty)
         (tag_of (enum_name e.ty) v) (String.concat "" sets)
-  | Try x ->
+  | Try (x, convert) ->
       let fn_ret = !current_ret in
       let ok, bad, field =
         match x.ty with
@@ -158,12 +161,15 @@ let rec c_expr c_fn e =
         | _ -> ("some", "none", None)
       in
       let en = enum_name x.ty in
+      let payload = Printf.sprintf "prat_x.u.%s.%s" (c_variant bad) (c_field "error") in
       let pass =
-        match field with
-        | Some f ->
-            Printf.sprintf "prat_ret.u.%s.%s = prat_x.u.%s.%s; " (c_variant bad) (c_field f) (c_variant bad)
-              (c_field f)
-        | None -> ""
+        match (field, convert, x.ty) with
+        | Some f, Some fn, TNamed (_, [ _; (TNamed (n, []) as et) ]) ->
+            Printf.sprintf
+              "%s *prat_b = GC_malloc(sizeof(%s)); *prat_b = %s; prat_ret.u.%s.%s = prat_rt_error_new(%s(*prat_b), NULL, %d, prat_b); "
+              (c_ty et) (c_ty et) payload (c_variant bad) (c_field f) (c_fn fn) (List.assoc n !error_ids)
+        | Some f, _, _ -> Printf.sprintf "prat_ret.u.%s.%s = %s; " (c_variant bad) (c_field f) payload
+        | None, _, _ -> ""
       in
       Printf.sprintf
         "({ %s prat_x = %s; if (prat_x.tag == %d) { %s prat_ret; prat_ret.tag = %d; %sreturn prat_ret; } prat_x.u.%s.%s; })"
@@ -324,6 +330,21 @@ let rec c_expr c_fn e =
       let sets = List.mapi (fun i x -> Printf.sprintf "prat_c[%d] = %s; " i (c_expr c_fn x)) parts in
       Printf.sprintf "({ prat_str prat_c[%d]; %sprat_rt_concat(%d, prat_c); })" (max n 1)
         (String.concat "" sets) n
+  | Call ("error", [ s ]) -> Printf.sprintf "prat_rt_error_new(%s, NULL, 0, NULL)" (c_expr c_fn s)
+  | Call ("error", [ s; c ]) ->
+      Printf.sprintf "prat_rt_error_new(%s, %s, 0, NULL)" (c_expr c_fn s) (c_expr c_fn c)
+  | Call ("error-msg", [ x ]) -> Printf.sprintf "(%s)->msg" (c_expr c_fn x)
+  | Call ("error-cause", [ x ]) ->
+      Printf.sprintf
+        "({ prat_error prat_p = %s; %s prat_o; if (prat_p->cause) { prat_o.tag = %d; prat_o.u.%s.%s = prat_p->cause; } else { prat_o.tag = %d; } prat_o; })"
+        (c_expr c_fn x) (c_ty e.ty) (tag_of "option" "some") (c_variant "some") (c_field "value")
+        (tag_of "option" "none")
+  | ErrorAs x ->
+      let t = match e.ty with TNamed (_, [ (TNamed (n, []) as t) ]) -> (n, t) | _ -> assert false in
+      Printf.sprintf
+        "({ prat_error prat_p = %s; %s prat_o; prat_o.tag = %d; for (; prat_p; prat_p = prat_p->cause) if (prat_p->type_id == %d) { prat_o.tag = %d; prat_o.u.%s.%s = *(%s *)prat_p->payload; break; } prat_o; })"
+        (c_expr c_fn x) (c_ty e.ty) (tag_of "option" "none") (List.assoc (fst t) !error_ids)
+        (tag_of "option" "some") (c_variant "some") (c_field "value") (c_ty (snd t))
   | Call ("not", [ a ]) -> Printf.sprintf "(!%s)" (c_expr c_fn a)
   | Call ("print", [ a ]) -> Printf.sprintf "prat_rt_print(%s)" (c_expr c_fn a)
   | Call ("println", [ a ]) -> Printf.sprintf "prat_rt_println(%s)" (c_expr c_fn a)
@@ -643,6 +664,27 @@ static bool prat_rt_parse_i64(prat_str s, int64_t *out) {
   return true;
 }
 
+typedef struct prat_error_data *prat_error;
+struct prat_error_data {
+  prat_str msg;
+  prat_error cause;
+  int32_t type_id;
+  void *payload;
+};
+
+static prat_error prat_rt_error_new(prat_str msg, prat_error cause, int32_t id, void *payload) {
+  prat_error e = GC_malloc(sizeof(struct prat_error_data));
+  if (cause) {
+    prat_str parts[3] = {msg, {(const uint8_t *)": ", 2}, cause->msg};
+    msg = prat_rt_concat(3, parts);
+  }
+  e->msg = msg;
+  e->cause = cause;
+  e->type_id = id;
+  e->payload = payload;
+  return e;
+}
+
 static void prat_rt_oob(int64_t i, int64_t len) {
   fflush(stdout);
   fprintf(stderr, "index %lld out of range for length %lld\n", (long long)i, (long long)len);
@@ -673,6 +715,7 @@ let decl_types acc = function
       expr_types (List.fold_left types_in acc (ret :: List.map snd params)) body
   | Extern { params; ret; _ } -> List.fold_left types_in acc (ret :: List.map snd params)
   | Struct { name; _ } | Enum { name; params = []; _ } -> types_in acc (TNamed (name, []))
+  | Deferror _ -> acc
   | Enum _ -> acc
 
 let def_of = function
@@ -728,7 +771,7 @@ let c_params = function
 
 let program decls =
   let externs =
-    List.filter_map (function Extern { name; _ } -> Some name | Defn _ | Struct _ | Enum _ -> None) decls
+    List.filter_map (function Extern { name; _ } -> Some name | Defn _ | Struct _ | Enum _ | Deferror _ -> None) decls
   in
   let c_name n = match String.rindex_opt n '/' with Some i -> String.sub n (i + 1) (String.length n - i - 1) | None -> n in
   List.iter (fun n -> if not (is_c_ident (c_name n)) then error "extern %s is not a valid C name" n) externs;
@@ -736,7 +779,7 @@ let program decls =
   let header = function
     | Defn { name; params; ret; _ } | Extern { name; params; ret; _ } ->
         Some (Printf.sprintf "%s %s(%s)" (c_ty ret) (c_fn name) (c_params params))
-    | Struct _ | Enum _ -> None
+    | Struct _ | Enum _ | Deferror _ -> None
   in
   let has_main =
     List.exists
@@ -746,6 +789,9 @@ let program decls =
   if not has_main then error "missing (defn main () i64 ...)";
   let b = Buffer.create 1024 in
   Buffer.add_string b prelude;
+  error_ids :=
+    List.mapi (fun i (n, _) -> (n, i + 1))
+      (List.filter_map (function Deferror { ty; fn } -> Some (ty, fn) | _ -> None) decls);
   enums :=
     List.filter_map (function Enum { name; params; variants } -> Some (name, (params, variants)) | _ -> None) decls;
   structs := List.filter_map (function Struct { name; fields } -> Some (name, fields) | _ -> None) decls;
@@ -764,7 +810,7 @@ let program decls =
       | Defn { body; ret; _ } as d ->
           current_ret := ret;
           Printf.bprintf b "\n%s {\n  return %s;\n}\n" (Option.get (header d)) (c_expr c_fn body)
-      | Extern _ | Struct _ | Enum _ -> ())
+      | Extern _ | Struct _ | Enum _ | Deferror _ -> ())
     decls;
   Buffer.add_string b "\nint main(void) {\n  GC_INIT();\n  return (int)prat_main();\n}\n";
   Buffer.contents b

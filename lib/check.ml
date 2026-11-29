@@ -13,6 +13,7 @@ let rec show_ty = function
   | TNever -> "never"
   | TSlice t -> "(slice " ^ show_ty t ^ ")"
   | TBuf -> "buf"
+  | TError -> "error"
   | TMap (k, v) -> "(map " ^ show_ty k ^ " " ^ show_ty v ^ ")"
   | TNamed (n, []) -> n
   | TNamed (n, args) -> "(" ^ n ^ " " ^ String.concat " " (List.map show_ty args) ^ ")"
@@ -23,7 +24,7 @@ let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append"; "get"; "put"; "del"; "sub"; "append-rune"; "parse-f64"; "parse-i64" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append"; "get"; "put"; "del"; "sub"; "append-rune"; "parse-f64"; "parse-i64"; "error"; "error-msg"; "error-cause" ]
 
 let is_int = function TInt _ -> true | _ -> false
 let is_num = function TInt _ | TFloat _ -> true | _ -> false
@@ -45,6 +46,10 @@ let builtin f ts =
   | [ (TInt _ | TFloat _ | TBool | TStr | TBuf) ] when f = "str" -> Some TStr
   | [ TStr ] when f = "parse-f64" -> Some (TNamed ("option", [ TFloat 64 ]))
   | [ TStr ] when f = "parse-i64" -> Some (TNamed ("option", [ i64 ]))
+  | [ TStr ] when f = "error" -> Some TError
+  | [ TStr; TError ] when f = "error" -> Some TError
+  | [ TError ] when f = "error-msg" -> Some TStr
+  | [ TError ] when f = "error-cause" -> Some (TNamed ("option", [ TError ]))
   | ts when f = "concat" && List.for_all (( = ) TStr) ts -> Some TStr
   | _ -> None
 
@@ -65,6 +70,7 @@ let loop_depth = ref 0
 let current_ret = ref TUnit
 let structs : (string * (string * ty) list) list ref = ref []
 let enums : (string * (string list * (string * (string * ty) list) list)) list ref = ref []
+let deferrors : (string * string) list ref = ref []
 let abstract : string list ref = ref []
 let current_pkg = ref ""
 
@@ -336,16 +342,28 @@ let rec infer sigs env (e : expr) : Tast.expr =
         | e -> infer sigs env e
       in
       let ret = !current_ret in
-      let value =
+      let value, convert =
         match (e.ty, ret) with
-        | TNamed ("result", [ t; err ]), TNamed ("result", [ _; err' ]) when err = err' -> t
-        | TNamed ("option", [ t ]), TNamed ("option", [ _ ]) -> t
+        | TNamed ("result", [ t; err ]), TNamed ("result", [ _; err' ]) when err = err' -> (t, None)
+        | TNamed ("result", [ t; TNamed (n, []) ]), TNamed ("result", [ _; TError ])
+          when List.mem_assoc n !deferrors ->
+            (t, Some (List.assoc n !deferrors))
+        | TNamed ("result", [ _; err ]), TNamed ("result", [ _; TError ]) ->
+            error "%s cannot be converted to error: declare (deferror %s ...)" (show_ty err) (show_ty err)
+        | TNamed ("option", [ t ]), TNamed ("option", [ _ ]) -> (t, None)
         | (TNamed ("result", [ _; _ ]) | TNamed ("option", [ _ ])), _ ->
             error "? on %s needs the function to return a matching result or option, but it returns %s"
               (show_ty e.ty) (show_ty ret)
         | t, _ -> error "? needs a result or option, got %s" (show_ty t)
       in
-      mk (Tast.Try e) value
+      mk (Tast.Try (e, convert)) value
+  | ErrorAs (e, t) ->
+      let e = infer sigs env e in
+      if e.ty <> TError then error "error-as needs an error, got %s" (show_ty e.ty);
+      (match t with
+      | TNamed (n, []) when List.mem_assoc n !deferrors -> ()
+      | t -> error "error-as: %s has no deferror declaration" (show_ty t));
+      mk (Tast.ErrorAs e) (TNamed ("option", [ t ]))
   | Field (e, f) ->
       let e = infer sigs env e in
       reveal e.ty "access its fields";
@@ -592,11 +610,12 @@ and builtin_ty f ts =
 
 let decl_name = function
   | Defn { name; _ } | Extern { name; _ } | Struct { name; _ } | Enum { name; _ } -> name
+  | Deferror _ -> ""
 
 let signature = function
   | Defn { name; params; ret; _ } | Extern { name; params; ret; _ } ->
       Some (name, (List.map snd params, ret))
-  | Struct _ | Enum _ -> None
+  | Struct _ | Enum _ | Deferror _ -> None
 
 let atoms effects = Option.value effects ~default:[]
 
@@ -612,7 +631,7 @@ let callee_effects decls f =
       match List.find_opt (fun d -> decl_name d = f) decls with
       | Some (Extern { effects = None; _ }) -> None
       | Some (Defn { effects; _ } | Extern { effects; _ }) -> Some (atoms effects)
-      | Some (Struct _ | Enum _) | None -> Some [])
+      | Some (Struct _ | Enum _ | Deferror _) | None -> Some [])
 
 let rec fresh_names (e : Tast.expr) =
   let here =
@@ -679,6 +698,18 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
       (try List.iter (fun (_, t) -> check_ty t) fields
        with Error msg -> error "in %s: %s" name msg);
       Tast.Struct { name; fields }
+  | Deferror { ty; fn } ->
+      if not (List.mem_assoc ty !structs || List.mem_assoc ty !enums) then
+        error "deferror: unknown type %s" ty;
+      (match List.assoc_opt ty !enums with
+      | Some (_ :: _, _) -> error "deferror: %s is generic" ty
+      | _ -> ());
+      (match List.find_opt (function Defn { name; _ } -> name = fn | _ -> false) decls with
+      | Some (Defn { params = [ (_, pt) ]; ret = TStr; effects; _ }) when pt = TNamed (ty, []) ->
+          if atoms effects <> [] then error "deferror: %s must be pure" fn
+      | _ -> error "deferror: %s must be a function from %s to str" fn ty);
+      if owner ty <> owner fn then error "deferror: %s and %s must be in the same package" ty fn;
+      Tast.Deferror { ty; fn }
   | Enum { name; params; variants } ->
       check_unique ("type parameter in " ^ name ^ ":") params;
       check_unique ("variant in " ^ name ^ ":") (List.map fst variants);
@@ -715,7 +746,7 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
       Tast.Defn { name; params; ret; effects; body }
 
 let setup decls =
-  let names = List.map decl_name decls in
+  let names = List.filter (( <> ) "") (List.map decl_name decls) in
   List.iter (fun n -> if List.mem n builtins then error "cannot redefine built-in %s" n) names;
   check_unique "function" names;
   List.iter (fun n -> if String.contains n '.' then error "name %s cannot contain '.'" n) names;
@@ -726,6 +757,8 @@ let setup decls =
           error "cannot redefine type %s" name
       | _ -> ())
     decls;
+  deferrors := List.filter_map (function Deferror { ty; fn } -> Some (ty, fn) | _ -> None) decls;
+  check_unique "deferror for" (List.map fst !deferrors);
   structs := List.filter_map (function Struct { name; fields } -> Some (name, fields) | _ -> None) decls;
   enums :=
     List.filter_map (function Enum { name; params; variants } -> Some (name, (params, variants)) | _ -> None) decls;
