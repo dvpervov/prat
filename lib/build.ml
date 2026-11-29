@@ -45,9 +45,7 @@ let prelude () = Ast.of_sexp (Sexp.parse_all ~file:"prelude" Prelude.source)
 let located path msg = if String.starts_with ~prefix:(path ^ ":") msg then msg else path ^ ": " ^ msg
 
 let compile ?(abstract = []) ?(hidden = []) decls ~c_path ~exe =
-  Check.abstract := abstract;
-  Check.hidden := hidden;
-  let decls, warnings = Check.program decls in
+  let decls, warnings = Check.program ~abstract ~hidden decls in
   List.iter (fun w -> prerr_endline ("warning: " ^ w)) warnings;
   let c = Emit.program decls in
   Out_channel.with_open_bin c_path (fun oc -> output_string oc c);
