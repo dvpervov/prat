@@ -8,15 +8,35 @@ type token =
   | INT of int64
   | FLOAT of float
   | STR of string
+  | CHAR of int
   | EOF
 
 exception Error of string
+
+let named = function
+  | "newline" -> 10
+  | "space" -> 32
+  | "tab" -> 9
+  | "return" -> 13
+  | w when String.length w = 1 -> Char.code w.[0]
+  | w -> raise (Error ("bad character literal \\" ^ w))
+
+let decode s =
+  let b i = Char.code s.[i] in
+  match String.length s with
+  | 2 -> ((b 0 land 0x1F) lsl 6) lor (b 1 land 0x3F)
+  | 3 -> ((b 0 land 0x0F) lsl 12) lor ((b 1 land 0x3F) lsl 6) lor (b 2 land 0x3F)
+  | 4 -> ((b 0 land 0x07) lsl 18) lor ((b 1 land 0x3F) lsl 12) lor ((b 2 land 0x3F) lsl 6) lor (b 3 land 0x3F)
+  | _ -> raise (Error "bad character literal")
 }
 
 let digit = ['0'-'9']
 let int = '-'? digit+
 let float = '-'? digit+ '.' digit+
-let sym = [^ ' ' '\t' '\r' '\n' '(' ')' '{' '}' '"']+
+let sym = [^ ' ' '\t' '\r' '\n' '(' ')' '{' '}' '"' '\\']+
+let hex = ['0'-'9' 'a'-'f' 'A'-'F']
+let word = ['a'-'z' 'A'-'Z'] ['a'-'z' 'A'-'Z' '0'-'9' '-']*
+let utf8 = ['\xc0'-'\xf7'] ['\x80'-'\xbf'] ['\x80'-'\xbf']? ['\x80'-'\xbf']?
 
 rule token = parse
   | [' ' '\t' '\r' '\n']+ { token lexbuf }
@@ -28,6 +48,11 @@ rule token = parse
   | '"'                  { STR (string (Buffer.create 16) lexbuf) }
   | int as s             { INT (Int64.of_string s) }
   | float as s           { FLOAT (float_of_string s) }
+  | '\\' 'u' (hex hex hex hex as h) { CHAR (int_of_string ("0x" ^ h)) }
+  | '\\' (word as w)     { CHAR (named w) }
+  | '\\' (utf8 as u)     { CHAR (decode u) }
+  | '\\' (['!'-'~'] as c) { CHAR (Char.code c) }
+  | '\\'                 { raise (Error "bad character literal") }
   | sym as s             { SYM s }
   | eof                  { EOF }
 

@@ -8,6 +8,7 @@ type expr =
   | Int of int64
   | Bool of bool
   | Float of float
+  | Char of int
   | Str of string
   | Var of string
   | Call of string * expr list
@@ -93,6 +94,7 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | Int n -> Int n
   | Float f -> Float f
   | Str s -> Str s
+  | Char c -> Char c
   | Sym "true" -> Bool true
   | Sym "false" -> Bool false
   | Sym x when is_keyword x -> error "unexpected keyword %s" x

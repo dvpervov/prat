@@ -319,6 +319,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
         error "return value has type %s, expected %s" (show_ty e.ty) (show_ty !current_ret);
       mk (Tast.Return e) TNever
   | Int n -> mk (Tast.Int n) i64
+  | Char c -> mk (Tast.Int (Int64.of_int c)) (TInt { signed = true; bits = 32 })
   | Float f -> mk (Tast.Float f) (TFloat 64)
   | Bool b -> mk (Tast.Bool b) TBool
   | Str s -> mk (Tast.Str s) TStr
@@ -463,6 +464,12 @@ let rec infer sigs env (e : expr) : Tast.expr =
 
 and check sigs env (e : expr) (expected : ty) : Tast.expr =
   match e with
+  | Char c when is_int expected ->
+      (match expected with
+      | TInt { bits = 8; _ } when c >= 128 ->
+          error "%s is not ASCII: it does not fit %s" (Sexp.to_string (Char c)) (show_ty expected)
+      | _ -> ());
+      check sigs env (Int (Int64.of_int c)) expected
   | Int n when (match expected with TFloat _ -> true | _ -> false) ->
       mk (Tast.Float (Int64.to_float n)) expected
   | Float f when (match expected with TFloat _ -> true | _ -> false) -> mk (Tast.Float f) expected
