@@ -25,6 +25,8 @@ and desc =
   | Construct of (string * expr) list
   | Field of expr * string
   | SetField of string * string list * expr
+  | Variant of string * (string * expr) list
+  | Match of expr * (string option * string list * expr) list
 
 type decl =
   | Defn of {
@@ -41,12 +43,14 @@ type decl =
       effects : Ast.effect list option;
     }
   | Struct of { name : string; fields : (string * Ast.ty) list }
+  | Enum of { name : string; variants : (string * (string * Ast.ty) list) list }
 
 let children e =
   match e.desc with
   | Int _ | Bool _ | Str _ | Var _ | Temp _ | Break | Continue -> []
   | As x | VarDecl (_, x) | Set (_, x) | Return x | Make (Some x) | Field (x, _) | SetField (_, _, x) -> [ x ]
-  | Construct fields -> List.map snd fields
+  | Construct fields | Variant (_, fields) -> List.map snd fields
+  | Match (e, arms) -> e :: List.map (fun (_, _, body) -> body) arms
   | Make None -> []
   | If (a, b, c) | SetAt (a, b, c) -> [ a; b; c ]
   | While (c, body) -> [ c; body ]

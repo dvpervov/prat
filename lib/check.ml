@@ -12,7 +12,7 @@ let rec show_ty = function
   | TNever -> "never"
   | TSlice t -> "(slice " ^ show_ty t ^ ")"
   | TBuf -> "buf"
-  | TStruct n -> n
+  | TNamed n -> n
 
 let show_tys ts = "(" ^ String.concat " " (List.map show_ty ts) ^ ")"
 
@@ -57,14 +57,25 @@ let conforms actual expected = actual = expected || actual = TNever
 let loop_depth = ref 0
 let current_ret = ref TUnit
 let structs : (string * (string * ty) list) list ref = ref []
+let enums : (string * (string * (string * ty) list) list) list ref = ref []
 
 let rec check_ty = function
   | TSlice t -> check_ty t
-  | TStruct n -> if not (List.mem_assoc n !structs) then error "unknown type: %s" n
+  | TNamed n ->
+      if not (List.mem_assoc n !structs || List.mem_assoc n !enums) then error "unknown type: %s" n
   | _ -> ()
 
+let split_variant name =
+  match String.index_opt name '.' with
+  | Some i when i > 0 && i < String.length name - 1 ->
+      Some (String.sub name 0 i, String.sub name (i + 1) (String.length name - i - 1))
+  | _ -> None
+
+let enum_variants en =
+  match List.assoc_opt en !enums with Some vs -> vs | None -> error "unknown enum %s" en
+
 let struct_fields = function
-  | TStruct n -> List.assoc n !structs
+  | TNamed n -> List.assoc n !structs
   | t -> error "%s is not a struct" (show_ty t)
 
 let field_ty t f =
@@ -77,6 +88,8 @@ let local_name sigs env x =
   if List.mem_assoc x env then error "%s is already defined" x;
   if List.mem_assoc x sigs then error "%s is already defined as a function" x;
   if List.mem_assoc x !structs then error "%s is already defined as a struct" x;
+  if List.mem_assoc x !enums then error "%s is already defined as an enum" x;
+  if String.contains x '.' then error "name %s cannot contain '.'" x;
   if List.mem x builtins then error "%s is a built-in" x
 
 let rec infer sigs env (e : expr) : Tast.expr =
@@ -154,6 +167,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | Int n -> mk (Tast.Int n) i64
   | Bool b -> mk (Tast.Bool b) TBool
   | Str s -> mk (Tast.Str s) TStr
+  | Var x when split_variant x <> None -> construct sigs env x []
   | Var x -> (
       match List.assoc_opt x env with
       | Some (t, _) -> mk (Tast.Var x) t
@@ -195,19 +209,19 @@ let rec infer sigs env (e : expr) : Tast.expr =
       let args = List.map (infer sigs env) args in
       call f args (builtin_ty f (List.map (fun (a : Tast.expr) -> a.ty) args))
   | Construct (s, fields) ->
-      let t = TStruct s in
-      check_ty t;
-      List.iter (fun (f, _) -> ignore (field_ty t f)) fields;
+      let decl_fields, _, _ = ctor s in
+      List.iter (fun (f, _) -> if not (List.mem_assoc f decl_fields) then error "%s has no field %s" s f) fields;
       check_unique ("field in " ^ s ^ ":") (List.map fst fields);
       List.iter
         (fun (f, _) -> if not (List.mem_assoc f fields) then error "missing field %s in %s" f s)
-        (struct_fields t);
+        decl_fields;
       construct sigs env s fields
-  | Call (f, args) when List.mem_assoc f !structs ->
-      let fields = List.assoc f !structs in
-      if List.length args <> List.length fields then
-        error "%s has %d fields, got %d arguments" f (List.length fields) (List.length args);
-      construct sigs env f (List.map2 (fun (name, _) a -> (name, a)) fields args)
+  | Call (f, args) when List.mem_assoc f !structs || split_variant f <> None ->
+      let decl_fields, _, _ = ctor f in
+      if List.length args <> List.length decl_fields then
+        error "%s has %d fields, got %d arguments" f (List.length decl_fields) (List.length args);
+      construct sigs env f (List.map2 (fun (name, _) a -> (name, a)) decl_fields args)
+  | Match (e, arms) -> match_ sigs env e arms None
   | Field (e, f) ->
       let e = infer sigs env e in
       mk (Tast.Field (e, f)) (field_ty e.ty f)
@@ -258,6 +272,7 @@ and check sigs env (e : expr) (expected : ty) : Tast.expr =
       let body = check sigs env body expected in
       mk (Tast.Let (bindings, body)) body.ty
   | Do es -> do_block sigs env es (Some expected)
+  | Match (e, arms) -> match_ sigs env e arms (Some expected)
   | _ -> infer sigs env e
 
 and if_ sigs env c (a : Tast.expr) (b : Tast.expr) =
@@ -267,19 +282,79 @@ and if_ sigs env c (a : Tast.expr) (b : Tast.expr) =
     error "if branches have types %s and %s" (show_ty a.ty) (show_ty b.ty);
   mk (Tast.If (c, a, b)) (if a.ty = TNever then b.ty else a.ty)
 
-and construct sigs env s fields =
-  let t = TStruct s in
+and ctor name =
+  match split_variant name with
+  | Some (en, v) -> (
+      match List.assoc_opt v (enum_variants en) with
+      | Some fields -> (fields, TNamed en, fun fs -> Tast.Variant (v, fs))
+      | None -> error "%s has no variant %s" en v)
+  | None -> (
+      match List.assoc_opt name !structs with
+      | Some fields -> (fields, TNamed name, fun fs -> Tast.Construct fs)
+      | None -> error "unknown type: %s" name)
+
+and construct sigs env name fields =
+  let decl_fields, t, node = ctor name in
+  if fields = [] && decl_fields <> [] then error "%s needs %d fields" name (List.length decl_fields);
   let fields =
     List.map
       (fun (f, e) ->
-        let ft = field_ty t f in
+        let ft = List.assoc f decl_fields in
         let e = check sigs env e ft in
         if not (conforms e.ty ft) then
           error "field %s has type %s, got %s" f (show_ty ft) (show_ty e.ty);
         (f, e))
       fields
   in
-  mk (Tast.Construct fields) t
+  mk (node fields) t
+
+and match_ sigs env e arms expected =
+  let e = infer sigs env e in
+  let variants =
+    match e.ty with
+    | TNamed en when List.mem_assoc en !enums -> List.assoc en !enums
+    | t -> error "cannot match on %s" (show_ty t)
+  in
+  let body env b = match expected with Some t -> check sigs env b t | None -> infer sigs env b in
+  let rec go seen = function
+    | [] -> []
+    | (PWild, b) :: rest ->
+        if rest <> [] then error "unreachable match arm after _";
+        [ (None, [], body env b) ]
+    | (PVariant (v, binders), b) :: rest ->
+        let fields =
+          match List.assoc_opt v variants with
+          | Some fields -> fields
+          | None -> error "%s has no variant %s" (show_ty e.ty) v
+        in
+        if List.mem v seen then error "duplicate match arm %s" v;
+        if List.length binders <> List.length fields then
+          error "variant %s has %d fields, pattern binds %d" v (List.length fields)
+            (List.length binders);
+        let env =
+          List.fold_left2
+            (fun env x (_, t) ->
+              if x = "_" then env
+              else (
+                local_name sigs env x;
+                (x, (t, false)) :: env))
+            env binders fields
+        in
+        (Some v, binders, body env b) :: go (v :: seen) rest
+  in
+  let arms = go [] arms in
+  if not (List.exists (fun (v, _, _) -> v = None) arms) then
+    List.iter
+      (fun (v, _) ->
+        if not (List.exists (fun (v', _, _) -> v' = Some v) arms) then
+          error "match is missing variant %s" v)
+      variants;
+  let tys = List.map (fun (_, _, (b : Tast.expr)) -> b.ty) arms in
+  let ty = match List.filter (( <> ) TNever) tys with [] -> TNever | t :: _ -> t in
+  List.iter
+    (fun t -> if not (conforms t ty) then error "match arms have types %s and %s" (show_ty ty) (show_ty t))
+    tys;
+  mk (Tast.Match (e, arms)) ty
 
 and check_unique what names =
   let rec go seen = function
@@ -336,12 +411,13 @@ and builtin_ty f ts =
   | Some t -> t
   | None -> error "%s cannot be applied to %s" f (show_tys ts)
 
-let decl_name = function Defn { name; _ } | Extern { name; _ } | Struct { name; _ } -> name
+let decl_name = function
+  | Defn { name; _ } | Extern { name; _ } | Struct { name; _ } | Enum { name; _ } -> name
 
 let signature = function
   | Defn { name; params; ret; _ } | Extern { name; params; ret; _ } ->
       Some (name, (List.map snd params, ret))
-  | Struct _ -> None
+  | Struct _ | Enum _ -> None
 
 let atoms effects =
   List.concat_map
@@ -361,7 +437,7 @@ let callee_effects decls f =
       match List.find_opt (fun d -> decl_name d = f) decls with
       | Some (Extern { effects = None; _ }) -> None
       | Some (Defn { effects; _ } | Extern { effects; _ }) -> Some (atoms effects)
-      | Some (Struct _) | None -> Some [])
+      | Some (Struct _ | Enum _) | None -> Some [])
 
 let rec fresh_names (e : Tast.expr) =
   let here =
@@ -426,6 +502,16 @@ let check_decl sigs decls warn : decl -> Tast.decl = function
       (try List.iter (fun (_, t) -> check_ty t) fields
        with Error msg -> error "in %s: %s" name msg);
       Tast.Struct { name; fields }
+  | Enum { name; variants } ->
+      check_unique ("variant in " ^ name ^ ":") (List.map fst variants);
+      List.iter
+        (fun (v, fields) ->
+          if String.contains v '.' || is_keyword v then error "bad variant name %s" v;
+          check_unique ("field in " ^ name ^ "." ^ v ^ ":") (List.map fst fields);
+          try List.iter (fun (_, t) -> check_ty t) fields
+          with Error msg -> error "in %s: %s" name msg)
+        variants;
+      Tast.Enum { name; variants }
   | Extern { name; params; ret; effects } ->
       check_signature name params ret;
       Tast.Extern { name; params; ret; effects }
@@ -453,21 +539,26 @@ let program decls =
   let names = List.map decl_name decls in
   List.iter (fun n -> if List.mem n builtins then error "cannot redefine built-in %s" n) names;
   check_unique "function" names;
+  List.iter (fun n -> if String.contains n '.' then error "name %s cannot contain '.'" n) names;
   List.iter
     (function
-      | Struct { name; _ }
+      | Struct { name; _ } | Enum { name; _ }
         when List.mem name [ "i8"; "i16"; "i32"; "i64"; "u8"; "u16"; "u32"; "u64"; "bool"; "unit"; "str"; "buf"; "slice" ] ->
           error "cannot redefine type %s" name
       | _ -> ())
     decls;
   structs := List.filter_map (function Struct { name; fields } -> Some (name, fields) | _ -> None) decls;
-  let rec by_value seen name =
-    if List.mem name seen then error "struct %s contains itself" (List.hd seen);
-    List.iter
-      (function _, TStruct n when List.mem_assoc n !structs -> by_value (name :: seen) n | _ -> ())
-      (List.assoc name !structs)
+  enums := List.filter_map (function Enum { name; variants } -> Some (name, variants) | _ -> None) decls;
+  let fields_of n =
+    match List.assoc_opt n !structs with
+    | Some fields -> fields
+    | None -> ( match List.assoc_opt n !enums with Some vs -> List.concat_map snd vs | None -> [])
   in
-  List.iter (fun (name, _) -> by_value [] name) !structs;
+  let rec by_value seen name =
+    if List.mem name seen then error "type %s contains itself" (List.hd seen);
+    List.iter (function _, TNamed n -> by_value (name :: seen) n | _ -> ()) (fields_of name)
+  in
+  List.iter (fun n -> by_value [] n) (List.map fst !structs @ List.map fst !enums);
   let sigs = List.filter_map signature decls in
   let warnings = ref [] in
   let warn w = warnings := w :: !warnings in

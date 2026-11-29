@@ -70,12 +70,17 @@ Expression-based. Illustrative syntax:
 (. s field)  (at xs i)  (set (at xs i) v)  (set (. s field) v)
 (defstruct point (x i64) (y i64))
 (point 1 2)  (point :y 2 :x 1)
+(defenum shape (circle (r i64)) (rect (w i64) (h i64)) (empty))
+(shape.circle 5)  (shape.rect :w 1 :h 2)  shape.empty
+(match s ((circle r) ...) ((rect _ h) ...) (_ ...))
 ```
 
 - Structs are named, nominal value types: passing or assigning copies them.
 - Construction is positional or named with keywords (all fields required, any order, evaluated as written). Symbols starting with `:` are keywords and cannot be names.
 - Field writes need a path rooted at a `var`: `(set (. (. r max) x) 5)`. They are local writes, not `mut`.
 - `defstruct` defines a named struct; `(struct ...)` is reserved for anonymous struct types.
+- Enums (`defenum`) are tagged unions and value types. Variants have named fields and are constructed qualified (`enum.variant`), positionally or with keywords. Names cannot contain `.`.
+- `match` must be exhaustive (every variant, or a final `_`). Patterns bind fields positionally; `_` ignores a field. Arms are top-level only (no nested patterns).
 
 - One namespace for functions and variables: a parameter, `let`, `var` or `for` name may not be a function or built-in name.
 
@@ -118,8 +123,8 @@ Expression-based. Illustrative syntax:
 
 Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST → C → `cc`.
 
-- Types: integers, `bool`, `unit`, `str`, `buf`, slices, structs, `never` (internal).
-- Forms: `defn`, `extern`, `defstruct`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
+- Types: integers, `bool`, `unit`, `str`, `buf`, slices, structs, enums, `never` (internal).
+- Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
 - String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`.
 - Effect checking as described above.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
@@ -132,6 +137,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 - Minimal meta API; meta code purity and capabilities (e.g. restricted file reads).
 - Static ↔ meta value mapping (for testing bodies against specs).
 - Dependencies (Go-style).
-- Concrete syntax details (`match`, sum type declarations).
+- Generic enums (`option`, `result`): via the meta level or built-in parametric enums.
+- Nested patterns and equality on enums.
 - Structs: recursive structs (need pointers), equality, default field values, writing a field of a slice element.
 - Zero `buf` values (e.g. inside `(make (slice buf) n)`) are null references.

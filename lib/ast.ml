@@ -1,4 +1,4 @@
-type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TStruct of string
+type ty = TInt of { signed : bool; bits : int } | TBool | TUnit | TStr | TNever | TSlice of ty | TBuf | TNamed of string
 
 let i64 = TInt { signed = true; bits = 64 }
 
@@ -28,6 +28,9 @@ type expr =
   | Construct of string * (string * expr) list
   | Field of expr * string
   | SetField of expr * string * expr
+  | Match of expr * (pattern * expr) list
+
+and pattern = PVariant of string * string list | PWild
 
 type decl =
   | Defn of {
@@ -44,6 +47,7 @@ type decl =
       effects : effect list option;
     }
   | Struct of { name : string; fields : (string * ty) list }
+  | Enum of { name : string; variants : (string * (string * ty) list) list }
 
 exception Error of string
 
@@ -59,7 +63,7 @@ let rec ty_of_sexp : Sexp.t -> ty = function
   | Sym "str" -> TStr
   | Sym "buf" -> TBuf
   | List [ Sym "slice"; t ] -> TSlice (ty_of_sexp t)
-  | Sym name when not (is_keyword name) -> TStruct name
+  | Sym name when not (is_keyword name) -> TNamed name
   | s -> error "unknown type: %s" (show s)
 
 let param_of_sexp : Sexp.t -> string * ty = function
@@ -103,6 +107,20 @@ let rec expr_of_sexp : Sexp.t -> expr = function
   | List (Sym "set" :: _) as s -> error "bad set: %s" (show s)
   | List [ Sym "."; e; Sym f ] when not (is_keyword f) -> Field (expr_of_sexp e, f)
   | List (Sym "." :: _) as s -> error "bad field access: %s" (show s)
+  | List (Sym "match" :: e :: (_ :: _ as arms)) ->
+      let pattern = function
+        | Sexp.Sym "_" -> PWild
+        | Sexp.List (Sym v :: binders) ->
+            PVariant
+              (v, List.map (function Sexp.Sym b -> b | p -> error "bad pattern binder: %s" (show p)) binders)
+        | p -> error "bad pattern: %s" (show p)
+      in
+      let arm = function
+        | Sexp.List [ p; body ] -> (pattern p, expr_of_sexp body)
+        | a -> error "bad match arm: %s" (show a)
+      in
+      Match (expr_of_sexp e, List.map arm arms)
+  | List (Sym "match" :: _) as s -> error "bad match: %s" (show s)
   | List [ Sym "while"; c; body ] -> While (expr_of_sexp c, expr_of_sexp body)
   | List (Sym "while" :: _) as s -> error "bad while: %s" (show s)
   | List [ Sym "for"; List [ Sym i; lo; hi ]; body ] ->
@@ -165,6 +183,16 @@ let decl_of_sexp (s : Sexp.t) : decl =
         | f -> error "bad field: %s" (show f)
       in
       Struct { name; fields = List.map field fields }
+  | List (Sym "defenum" :: Sym name :: variants) ->
+      let field = function
+        | Sexp.List [ Sym f; t ] when not (is_keyword f) -> (f, ty_of_sexp t)
+        | f -> error "bad field: %s" (show f)
+      in
+      let variant = function
+        | Sexp.List (Sym v :: fields) -> (v, List.map field fields)
+        | v -> error "bad variant: %s" (show v)
+      in
+      Enum { name; variants = List.map variant variants }
   | _ -> error "bad top-level form: %s" (show s)
 
 let of_sexp (forms : Sexp.t list) : decl list = List.map decl_of_sexp forms
