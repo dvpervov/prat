@@ -23,7 +23,7 @@ let arith = [ "+"; "-"; "*"; "/"; "%" ]
 let comparison = [ "<"; "<="; ">"; ">=" ]
 let equality = [ "="; "!=" ]
 let logic = [ "and"; "or" ]
-let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append"; "get"; "put"; "del" ]
+let builtins = arith @ comparison @ equality @ logic @ [ "not"; "print"; "println"; "len"; "at"; "str"; "concat"; "append"; "get"; "put"; "del"; "sub"; "append-rune" ]
 
 let is_int = function TInt _ -> true | _ -> false
 let is_num = function TInt _ | TFloat _ -> true | _ -> false
@@ -41,6 +41,7 @@ let builtin f ts =
   | [ (TStr | TSlice _ | TBuf | TMap _) ] when f = "len" -> Some i64
   | [ TBuf; TStr ] when f = "append" -> Some TUnit
   | [ TSlice t; TInt _ ] when f = "at" -> Some t
+  | [ TStr; TInt _ ] when f = "at" -> Some (TInt { signed = false; bits = 8 })
   | [ (TInt _ | TFloat _ | TBool | TStr | TBuf) ] when f = "str" -> Some TStr
   | ts when f = "concat" && List.for_all (( = ) TStr) ts -> Some TStr
   | _ -> None
@@ -169,7 +170,12 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | ForEach (x, xs, body) ->
       local_name sigs env x;
       let xs = infer sigs env xs in
-      let t = match xs.ty with TSlice t -> t | t -> error "cannot iterate over %s" (show_ty t) in
+      let t =
+        match xs.ty with
+        | TSlice t -> t
+        | TStr -> TInt { signed = true; bits = 32 }
+        | t -> error "cannot iterate over %s" (show_ty t)
+      in
       incr loop_depth;
       let body =
         Fun.protect
@@ -228,6 +234,20 @@ let rec infer sigs env (e : expr) : Tast.expr =
           let rest = List.map (infer sigs env) rest in
           error "%s cannot be applied to %s" f (show_tys (m.ty :: List.map (fun (a : Tast.expr) -> a.ty) rest)))
   | Make (t, _) -> error "cannot make %s" (show_ty t)
+  | Call ("sub", [ s; lo; hi ]) ->
+      let s = infer sigs env s in
+      let lo = check sigs env lo i64 in
+      let hi = check sigs env hi i64 in
+      if not (s.ty = TStr && conforms lo.ty i64 && conforms hi.ty i64) then
+        error "sub cannot be applied to %s" (show_tys [ s.ty; lo.ty; hi.ty ]);
+      call "sub" [ s; lo; hi ] TStr
+  | Call ("append-rune", [ b; c ]) ->
+      let rune = TInt { signed = true; bits = 32 } in
+      let b = infer sigs env b in
+      let c = check sigs env c rune in
+      if not (b.ty = TBuf && conforms c.ty rune) then
+        error "append-rune cannot be applied to %s" (show_tys [ b.ty; c.ty ]);
+      call "append-rune" [ b; c ] TUnit
   | Call ("at", [ xs; i ]) ->
       let xs = infer sigs env xs in
       let i = check sigs env i i64 in
@@ -260,6 +280,7 @@ let rec infer sigs env (e : expr) : Tast.expr =
   | SetAt (xs, i, v) ->
       let xs = infer sigs env xs in
       let i = check sigs env i i64 in
+      if xs.ty = TStr then error "cannot write to a str: strings are immutable";
       let t = builtin_ty "at" [ xs.ty; i.ty ] in
       let v = check sigs env v t in
       if not (conforms v.ty t) then
@@ -571,10 +592,10 @@ let rec fresh_names (e : Tast.expr) =
 let rec uses fresh (e : Tast.expr) =
   let here =
     match e.desc with
-    | Call ("append", { desc = Var x; _ } :: _) when List.mem x fresh -> []
+    | Call (("append" | "append-rune"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
     | Call (("put" | "del"), { desc = Var x; _ } :: _) when List.mem x fresh -> []
     | Call (("put" | "del"), _) -> [ `Write "writing to a map" ]
-    | Call ("append", _) -> [ `Write "appending to a buf" ]
+    | Call (("append" | "append-rune"), _) -> [ `Write "appending to a buf" ]
     | Call (f, _) -> [ `Call f ]
     | SetAt ({ desc = Var x; _ }, _, _) when List.mem x fresh -> []
     | SetAt _ -> [ `Write "writing to a slice element" ]

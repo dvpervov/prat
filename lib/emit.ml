@@ -114,7 +114,7 @@ let c_map_new kt vt =
   Printf.sprintf "prat_rt_map_new(%d, sizeof(%s), sizeof(%s))" (if kt = TStr then 1 else 0) (c_ty kt) (c_ty vt)
 
 let needs_temps f args =
-  not (List.mem f [ "and"; "or"; "get"; "put"; "del" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
+  not (List.mem f [ "and"; "or"; "get"; "put"; "del"; "sub" ]) && List.length (List.filter (fun a -> not (simple a)) args) >= 2
 
 let rec c_expr c_fn e =
   match e.desc with
@@ -238,6 +238,16 @@ let rec c_expr c_fn e =
   | Call ("del", [ m; k ]) ->
       Printf.sprintf "({ prat_map prat_mp = %s; %s prat_k = %s; prat_rt_map_del(prat_mp, &prat_k); (prat_unit)0; })"
         (c_expr c_fn m) (c_ty k.ty) (c_expr c_fn k)
+  | ForEach (x, xs, body) when xs.ty = TStr ->
+      Printf.sprintf
+        "({ prat_str prat_s = %s; int64_t prat_k = 0; while (prat_k < prat_s.len) { int32_t %s = prat_rt_decode(prat_s, &prat_k); %s; } (prat_unit)0; })"
+        (c_expr c_fn xs) (c_var x) (c_expr c_fn body)
+  | Call ("sub", [ s; lo; hi ]) ->
+      Printf.sprintf
+        "({ prat_str prat_s = %s; int64_t prat_lo = %s; int64_t prat_hi = %s; if (prat_lo < 0 || prat_hi < prat_lo || prat_hi > prat_s.len) prat_rt_bad_sub(prat_lo, prat_hi, prat_s.len); (prat_str){prat_s.ptr + prat_lo, prat_hi - prat_lo}; })"
+        (c_expr c_fn s) (c_expr c_fn lo) (c_expr c_fn hi)
+  | Call ("append-rune", [ b; c ]) ->
+      Printf.sprintf "prat_rt_buf_append_rune(%s, %s)" (c_expr c_fn b) (c_expr c_fn c)
   | ForEach (x, xs, body) ->
       Printf.sprintf
         "({ %s prat_s = %s; for (int64_t prat_k = 0; prat_k < prat_s.len; prat_k++) { %s %s = prat_s.ptr[prat_k]; %s; } (prat_unit)0; })"
@@ -505,6 +515,69 @@ static prat_unit prat_rt_map_del(prat_map m, const void *k) {
     m->len--;
   }
   return 0;
+}
+
+static int32_t prat_rt_decode(prat_str s, int64_t *k) {
+  const uint8_t *p = s.ptr + *k;
+  int64_t left = s.len - *k;
+  uint32_t c = p[0];
+  int n = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+  if (n == 1) {
+    *k += 1;
+    return (int32_t)c;
+  }
+  if (n == 0 || n > left) {
+    *k += 1;
+    return 0xFFFD;
+  }
+  c &= 0x7F >> n;
+  for (int i = 1; i < n; i++) {
+    if ((p[i] & 0xC0) != 0x80) {
+      *k += 1;
+      return 0xFFFD;
+    }
+    c = (c << 6) | (p[i] & 0x3F);
+  }
+  static const uint32_t min[] = {0, 0, 0x80, 0x800, 0x10000};
+  if (c < min[n] || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
+    *k += 1;
+    return 0xFFFD;
+  }
+  *k += n;
+  return (int32_t)c;
+}
+
+static prat_unit prat_rt_buf_append_rune(prat_buf b, int32_t r) {
+  uint32_t c = (uint32_t)r;
+  if (r < 0 || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) c = 0xFFFD;
+  uint8_t tmp[4];
+  int n;
+  if (c < 0x80) {
+    tmp[0] = (uint8_t)c;
+    n = 1;
+  } else if (c < 0x800) {
+    tmp[0] = (uint8_t)(0xC0 | (c >> 6));
+    tmp[1] = (uint8_t)(0x80 | (c & 0x3F));
+    n = 2;
+  } else if (c < 0x10000) {
+    tmp[0] = (uint8_t)(0xE0 | (c >> 12));
+    tmp[1] = (uint8_t)(0x80 | ((c >> 6) & 0x3F));
+    tmp[2] = (uint8_t)(0x80 | (c & 0x3F));
+    n = 3;
+  } else {
+    tmp[0] = (uint8_t)(0xF0 | (c >> 18));
+    tmp[1] = (uint8_t)(0x80 | ((c >> 12) & 0x3F));
+    tmp[2] = (uint8_t)(0x80 | ((c >> 6) & 0x3F));
+    tmp[3] = (uint8_t)(0x80 | (c & 0x3F));
+    n = 4;
+  }
+  return prat_rt_buf_append(b, (prat_str){tmp, n});
+}
+
+static void prat_rt_bad_sub(int64_t lo, int64_t hi, int64_t len) {
+  fflush(stdout);
+  fprintf(stderr, "substring [%lld, %lld) out of range for length %lld\n", (long long)lo, (long long)hi, (long long)len);
+  exit(2);
 }
 
 static void prat_rt_oob(int64_t i, int64_t len) {

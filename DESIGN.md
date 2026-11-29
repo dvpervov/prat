@@ -104,6 +104,7 @@ Expression-based. Illustrative syntax:
 - `(str x)` converts integers, `bool` (`true`/`false`) and `buf` to a new string.
 - `(concat s ...)` joins strings with a single allocation.
 - `(append b s)` appends a string to a `buf`.
+- Strings, Go-style: `(at s i)` is a byte (`u8`), `(sub s lo hi)` a substring by byte offsets (shares bytes, bounds-checked). `(for (c s) ...)` iterates code points (`i32`), decoding UTF-8; invalid bytes yield U+FFFD. `(append-rune b c)` appends a code point as UTF-8.
 - `(get m k)` returns `(option V)`. `put`/`del` write and carry `mut` (unless the map is fresh). `(for (k v m) ...)` is told apart from a range `for` by the type of `m`. Changing a map while iterating over it is unspecified.
 - `(return)` is allowed only in functions returning `unit`.
 - Operators are calls to built-ins, all binary except `not`: `+ - * / %`, `< <= > >=`, `= !=`, `and or not`.
@@ -131,7 +132,7 @@ Pipeline: reader (ocamllex) → AST → type and effect checker → typed AST �
 
 - Types: integers, `f32`, `f64`, `bool`, `unit`, `str`, `buf`, slices, maps, structs, enums, `never` (internal).
 - Forms: `defn`, `extern`, `defstruct`, `defenum`, `match`, `let`, `var`, `set`, `do`, `if`, `while`, `for` over ranges and slices, `break`, `continue`, `return`, `as`, `slice`, `make`, `at`, calls.
-- String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`.
+- String built-ins: `print`, `println`, `len`, `str`, `concat`, `append`, `at`, `sub`, `append-rune`.
 - Effect checking as described above.
 - Prelude (embedded in the compiler, `lib/prelude.ml`): `option`.
 - Tests: dune cram tests in `test/`. Examples in `examples/`.
